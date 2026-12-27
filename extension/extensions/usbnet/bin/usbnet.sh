@@ -84,8 +84,8 @@ usbnet_status()
 		[ -n "${PORT}" ] && port="${PORT}"
 	fi
 
-	local usb_state="USBMS"
-	lsmod | grep -q g_ether && usb_state="USBNet ON"
+	local usb_state="USBMS/MTP"
+	[ -e /sys/class/net/usb0 ] && usb_state="USBNet ON"
 
 	local sshd_state="DOWN"
 	is_sshd_running && sshd_state="UP"

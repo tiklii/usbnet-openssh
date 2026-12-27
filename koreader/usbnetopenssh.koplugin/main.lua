@@ -3,10 +3,14 @@ if not Device:isKindle() then
     return { disabled = true }
 end
 
+local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
-local UIManager = require("ui/manager")
+local InputDialog = require("ui/widget/inputdialog")
+local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local ffiutil = require("ffi/util")
 local _ = require("gettext")
+local T = ffiutil.template
 
 local BASEDIR = "/mnt/base-us/usbnet"
 local SCRIPT = BASEDIR .. "/bin/usbnetwork"
@@ -44,7 +48,7 @@ local function isOasis2Or3()
 end
 
 local function isPluggedIn()
-    local p = io.popen("cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null")
+    local p = io.popen('LD_LIBRARY_PATH="" LD_PRELOAD="" sh -c \'cat $(kdb get system/driver/usb/SYS_CONNECTED)\' 2>/dev/null')
     if not p then return false end
     local out = p:read("*a") or ""
     p:close()
@@ -61,8 +65,15 @@ local function isSshdRunning()
 end
 
 local function isUsbnetOn()
-    local mods = readFile("/proc/modules")
-    return mods ~= nil and (mods:match("^g_ether ") ~= nil or mods:find("\ng_ether ", 1, true) ~= nil)
+    return readFile("/sys/class/net/usb0/operstate") ~= nil
+end
+
+local function getUsb0Ip()
+    local p = io.popen("ifconfig usb0 2>/dev/null")
+    if not p then return nil end
+    local out = p:read("*a") or ""
+    p:close()
+    return out:match("inet addr:(%d+%.%d+%.%d+%.%d+)")
 end
 
 local function loadConfig()
@@ -93,15 +104,33 @@ local function hasAuthorizedKey()
     return false
 end
 
-local function setWifiConfig(enabled)
+local function isValidPort(port)
+    local n = tonumber(port)
+    return port:match("^%d+$") ~= nil and n ~= nil and n >= 1 and n <= 65535
+end
+
+local function isValidIPv4(ip)
+    local a, b, c, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a then return false end
+    for _, oct in ipairs({ a, b, c, d }) do
+        local n = tonumber(oct)
+        if not n or n < 0 or n > 255 then return false end
+    end
+    return true
+end
+
+local function setConfigValue(key, value, quote)
     local text = readFile(CONFIG) or readFile(CONFIG_DEFAULT)
     if not text then
         return false, _("Config file not found.")
     end
-    local val = enabled and "true" or "false"
-    local updated, count = text:gsub("USE_WIFI%s*=%s*[\"'][^\"']*[\"']", 'USE_WIFI="' .. val .. '"', 1)
+    local formatted = quote and (key .. '="' .. value .. '"') or (key .. "=" .. value)
+    local updated, count = text:gsub("^" .. key .. "%s*=%s*[\"']?[^\"'\r\n]*[\"']?", formatted, 1)
     if count == 0 then
-        updated = text .. (text:sub(-1) == "\n" and "" or "\n") .. 'USE_WIFI="' .. val .. '"\n'
+        updated, count = text:gsub("\n" .. key .. "%s*=%s*[\"']?[^\"'\r\n]*[\"']?", "\n" .. formatted, 1)
+    end
+    if count == 0 then
+        updated = text .. (text:sub(-1) == "\n" and "" or "\n") .. formatted .. "\n"
     end
     local f = io.open(CONFIG, "w")
     if not f then
@@ -113,22 +142,45 @@ local function setWifiConfig(enabled)
 end
 
 local function runScript(arg)
-    return os.execute("USBNET_QUIET_SCREEN=1 sh " .. SCRIPT .. " " .. arg .. " >/dev/null 2>&1")
+    -- Clear KOReader's LD_LIBRARY_PATH/LD_PRELOAD so Kindle system tools (lipc, kdb, ifconfig) run cleanly
+    local log = "/tmp/usbnet-openssh.log"
+    local cmd = 'exec >>' .. log .. ' 2>&1; '
+        .. 'echo "=== $(date) | arg=' .. arg .. ' ==="; '
+        .. 'USBNET_QUIET_SCREEN=1 LD_LIBRARY_PATH="" LD_PRELOAD="" '
+        .. 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" '
+        .. 'sh ' .. SCRIPT .. ' ' .. arg .. '; '
+        .. 'rc=$?; echo "=== exit=$rc ==="; exit $rc'
+    return os.execute("sh -c '" .. cmd:gsub("'", "'\\''") .. "'")
 end
 
-local function notify(msg, timeout)
+local function notify(msg, timeout, icon)
     UIManager:show(InfoMessage:new{
         text = msg,
-        timeout = timeout or 3,
+        timeout = timeout or 4,
+        icon = icon,
     })
 end
 
 local function statusText()
     local cfg = loadConfig()
-    local usb = isUsbnetOn() and _("USBNet ON") or _("USBMS/MTP")
-    local sshd = isSshdRunning() and _("UP") or _("DOWN")
-    local wifi = cfg.USE_WIFI == "false" and _("OFF") or _("ON")
-    return string.format("%s, SSHD %s\nPort: %s | WiFi: %s", usb, sshd, cfg.PORT, wifi)
+    local live_ip = isUsbnetOn() and getUsb0Ip() or nil
+    local usb
+    if isUsbnetOn() then
+        usb = T(_("USBNetwork: ON (%1)"), live_ip or _("no IP"))
+        if live_ip and live_ip ~= cfg.KINDLE_IP then
+            usb = usb .. "\n" .. T(_("Config USB IP mismatch: %1"), cfg.KINDLE_IP)
+        end
+    else
+        usb = _("USBNetwork: OFF (USBMS/MTP)")
+    end
+    local sshd = isSshdRunning() and T(_("SSHD: UP (port %1)"), cfg.PORT) or T(_("SSHD: DOWN (port %1)"), cfg.PORT)
+    local wifi = cfg.USE_WIFI == "false" and _("SSH over WiFi: OFF") or _("SSH over WiFi: ON")
+    local lines = { sshd, usb, wifi }
+    if cfg.USE_WIFI ~= "false" and Device.retrieveNetworkInfo then
+        table.insert(lines, "")
+        table.insert(lines, Device:retrieveNetworkInfo())
+    end
+    return table.concat(lines, "\n")
 end
 
 local USBNetOpenSSH = WidgetContainer:extend{
@@ -138,70 +190,210 @@ local USBNetOpenSSH = WidgetContainer:extend{
 
 function USBNetOpenSSH:init()
     self.ui.menu:registerToMainMenu(self)
+    self:onDispatcherRegisterActions()
+end
+
+function USBNetOpenSSH:onDispatcherRegisterActions()
+    Dispatcher:registerAction("toggle_usbnet_openssh", {
+        category = "none",
+        event = "ToggleUSBNetOpenSSH",
+        title = _("Toggle OpenSSH server"),
+        general = true,
+    })
+    Dispatcher:registerAction("toggle_usbnet_gadget", {
+        category = "none",
+        event = "ToggleUSBNetGadget",
+        title = _("Toggle USBNetwork"),
+        general = true,
+    })
+end
+
+function USBNetOpenSSH:toggleSshd(touchmenu_instance)
+    local was_running = isSshdRunning()
+    if not was_running then
+        local cfg = loadConfig()
+        if cfg.USE_WIFI == "false" and not isUsbnetOn() then
+            notify(_("Turn on USBNetwork or SSH over WiFi first."), 4, "notice-warning")
+            return
+        end
+        if not hasAuthorizedKey() then
+            runScript("sshd-start")
+            notify(_("No SSH key in authorized_keys.\nAdd your public key first."), 5, "notice-warning")
+            return
+        end
+    end
+
+    runScript("sshd-toggle")
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+
+    if isSshdRunning() then
+        local cfg = loadConfig()
+        local net_info = ""
+        if cfg.USE_WIFI ~= "false" and Device.retrieveNetworkInfo then
+            net_info = "\n" .. Device:retrieveNetworkInfo()
+        elseif isUsbnetOn() then
+            net_info = "\n" .. T(_("USB IP: %1"), cfg.KINDLE_IP)
+        end
+        notify(T(_("OpenSSH started.\n\nPort: %1%2"), cfg.PORT, net_info), 8)
+    elseif not was_running then
+        notify(_("Failed to start OpenSSH."), 4, "notice-warning")
+    else
+        notify(_("OpenSSH stopped."), 3)
+    end
+end
+
+function USBNetOpenSSH:toggleUsbnet(touchmenu_instance)
+    local was_on = isUsbnetOn()
+    if isOasis2Or3() then
+        if was_on and not isPluggedIn() then
+            notify(_("Plug your Kindle in to safely switch back to USBMS."), 4, "notice-warning")
+            return
+        end
+    elseif isPluggedIn() then
+        notify(_("Unplug your Kindle before toggling USBNetwork."), 4, "notice-warning")
+        return
+    end
+
+    runScript("usbnet-toggle")
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+
+    if isUsbnetOn() then
+        if was_on then
+            notify(_("Failed to turn off USBNetwork.\nUSB gadget is still active (try plug/unplug or reboot)."), 5, "notice-warning")
+            return
+        end
+        local cfg = loadConfig()
+        local live_ip = getUsb0Ip() or cfg.KINDLE_IP
+        local msg = T(_("USBNetwork ON (%1)"), live_ip)
+        if not isSshdRunning() then
+            msg = msg .. "\n" .. _("Tap OpenSSH server to start SSH.")
+        end
+        notify(msg, 4)
+    else
+        notify(_("USBNetwork OFF (USBMS/MTP)"), 3)
+    end
+end
+
+function USBNetOpenSSH:showPortDialog(touchmenu_instance)
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Set SSH port (1-65535)"),
+        input = loadConfig().PORT,
+        input_type = "number",
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = _("Save"),
+                    is_enter_default = true,
+                    callback = function()
+                        local val = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                        if not isValidPort(val) then
+                            notify(_("Invalid port. Enter a number from 1 to 65535."), 4, "notice-warning")
+                            return
+                        end
+                        local ok, err = setConfigValue("PORT", val, true)
+                        if not ok then
+                            notify(err, 4, "notice-warning")
+                            return
+                        end
+                        UIManager:close(dialog)
+                        if touchmenu_instance then touchmenu_instance:updateItems() end
+                        notify(T(_("SSH port set to %1"), val), 3)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function USBNetOpenSSH:showIpDialog(touchmenu_instance)
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Set Kindle USB IP (IPv4)"),
+        input = loadConfig().KINDLE_IP,
+        input_type = "text",
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = _("Save"),
+                    is_enter_default = true,
+                    callback = function()
+                        local val = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                        if not isValidIPv4(val) then
+                            notify(_("Invalid IPv4 address (e.g. 192.168.15.244)."), 4, "notice-warning")
+                            return
+                        end
+                        local ok, err = setConfigValue("KINDLE_IP", val, false)
+                        if not ok then
+                            notify(err, 4, "notice-warning")
+                            return
+                        end
+                        UIManager:close(dialog)
+                        if touchmenu_instance then touchmenu_instance:updateItems() end
+                        notify(T(_("Kindle USB IP set to %1"), val), 3)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function USBNetOpenSSH:onToggleUSBNetOpenSSH()
+    self:toggleSshd()
+end
+
+function USBNetOpenSSH:onToggleUSBNetGadget()
+    self:toggleUsbnet()
 end
 
 function USBNetOpenSSH:addToMainMenu(menu_items)
     menu_items.usbnet_openssh = {
         text = _("USBNet (OpenSSH)"),
-        sorting_hint = "tools",
+        sorting_hint = "network",
         sub_item_table = {
             {
-                text = _("SSHD"),
+                text_func = function()
+                    if isSshdRunning() then
+                        return T(_("OpenSSH server (port %1)"), loadConfig().PORT)
+                    end
+                    return _("OpenSSH server")
+                end,
                 checked_func = isSshdRunning,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
-                    local was_running = isSshdRunning()
-                    if not was_running then
-                        local cfg = loadConfig()
-                        if cfg.USE_WIFI == "false" and not isUsbnetOn() then
-                            notify(_("Turn on USBNetwork or SSH over WiFi first."), 4)
-                            return
-                        end
-                        if not hasAuthorizedKey() then
-                            runScript("sshd-start")
-                            notify(_("No SSH key in authorized_keys.\nAdd your public key first."), 4)
-                            return
-                        end
-                    end
-                    runScript("sshd-toggle")
-                    if touchmenu_instance then touchmenu_instance:updateItems() end
-                    if isSshdRunning() then
-                        local cfg = loadConfig()
-                        notify(string.format(_("SSHD ON (port %s)"), cfg.PORT))
-                    elseif not was_running then
-                        notify(_("Failed to start SSHD."), 4)
-                    else
-                        notify(_("SSHD OFF"))
-                    end
+                    self:toggleSshd(touchmenu_instance)
                 end,
             },
             {
-                text = _("USBNetwork"),
+                text_func = function()
+                    if isUsbnetOn() then
+                        local live_ip = getUsb0Ip()
+                        return T(_("USBNetwork (%1)"), live_ip or loadConfig().KINDLE_IP)
+                    end
+                    return _("USBNetwork")
+                end,
                 checked_func = isUsbnetOn,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
-                    local was_on = isUsbnetOn()
-                    if isOasis2Or3() then
-                        if was_on and not isPluggedIn() then
-                            notify(_("Plug your Kindle in to safely switch back to USBMS."), 4)
-                            return
-                        end
-                    elseif isPluggedIn() then
-                        notify(_("Unplug your Kindle before toggling USBNetwork."), 4)
-                        return
-                    end
-                    runScript("usbnet-toggle")
-                    if touchmenu_instance then touchmenu_instance:updateItems() end
-                    if isUsbnetOn() then
-                        local cfg = loadConfig()
-                        local msg = string.format(_("USBNetwork ON (%s)"), cfg.KINDLE_IP)
-                        if not isSshdRunning() then
-                            msg = msg .. "\n" .. _("Tap SSHD to start the server.")
-                        end
-                        notify(msg)
-                    else
-                        notify(_("USBNetwork OFF"))
-                    end
+                    self:toggleUsbnet(touchmenu_instance)
                 end,
             },
             {
@@ -209,27 +401,58 @@ function USBNetOpenSSH:addToMainMenu(menu_items)
                 checked_func = function()
                     return loadConfig().USE_WIFI ~= "false"
                 end,
+                enabled_func = function()
+                    return not isSshdRunning()
+                end,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
-                    if isSshdRunning() then
-                        notify(_("Stop SSHD before changing SSH over WiFi."), 3)
-                        return
-                    end
                     local next_val = loadConfig().USE_WIFI == "false"
-                    local ok, err = setWifiConfig(next_val)
+                    local ok, err = setConfigValue("USE_WIFI", next_val and "true" or "false", true)
                     if not ok then
-                        notify(err, 4)
+                        notify(err, 4, "notice-warning")
                         return
                     end
                     if touchmenu_instance then touchmenu_instance:updateItems() end
-                    notify(next_val and _("SSH over WiFi is now ON") or _("SSH over WiFi is now OFF"))
+                    notify(next_val and _("SSH over WiFi is now ON") or _("SSH over WiFi is now OFF"), 3)
+                end,
+            },
+            {
+                text_func = function()
+                    return T(_("SSH port: %1"), loadConfig().PORT)
+                end,
+                enabled_func = function()
+                    return not isSshdRunning()
+                end,
+                keep_menu_open = true,
+                callback = function(touchmenu_instance)
+                    self:showPortDialog(touchmenu_instance)
+                end,
+            },
+            {
+                text_func = function()
+                    return T(_("Kindle USB IP: %1"), loadConfig().KINDLE_IP)
+                end,
+                enabled_func = function()
+                    return not isUsbnetOn() and not isSshdRunning()
+                end,
+                keep_menu_open = true,
+                separator = true,
+                callback = function(touchmenu_instance)
+                    self:showIpDialog(touchmenu_instance)
                 end,
             },
             {
                 text = _("Status"),
                 keep_menu_open = true,
                 callback = function()
-                    notify(statusText(), 4)
+                    notify(statusText(), 8)
+                end,
+            },
+            {
+                text = _("SSH public key path"),
+                keep_menu_open = true,
+                callback = function()
+                    notify(T(_("Put your public SSH key(s) in:\n%1"), AUTHKEYS), 10)
                 end,
             },
             {

@@ -48,7 +48,7 @@ Open **KUAL → USBNet (OpenSSH)**:
 
 Included in the zip (installed to `koreader/plugins/usbnetopenssh.koplugin/`). Useful if you run KOReader in no-framework mode and don't want to exit to KUAL.
 
-Restart KOReader, then open **Tools → USBNet (OpenSSH)** (live checkmarks for `SSHD`, `USBNetwork`, and `SSH over WiFi`, plus `Status` and `Version`). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
+Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (live checkmarks for `OpenSSH server`, `USBNetwork`, and `SSH over WiFi`, plus `Status`, `SSH public key path`, `Version`, and gesture actions via Dispatcher). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
 
 ## 4. Connect
 

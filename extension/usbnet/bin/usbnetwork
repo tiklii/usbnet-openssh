@@ -156,6 +156,44 @@ toggle_sshd() {
     fi
 }
 
+# KOReader (when running over Kindle's framework) pauses volumd with SIGSTOP.
+# Resume it only for the USB gadget switch, then re-pause it on exit.
+VOLUMD_WAS_STOPPED=""
+resume_volumd_if_stopped() {
+    VOLUMD_WAS_STOPPED=""
+    local p c s pid
+    for p in /proc/[0-9]* ; do
+        c=$(tr '\0' ' ' < "${p}/cmdline" 2>/dev/null)
+        case "${c}" in
+            volumd*|*/volumd*)
+                s=$(awk '{print $3}' "${p}/stat" 2>/dev/null)
+                if [ "${s}" = "T" ] ; then
+                    pid="${p#/proc/}"
+                    kh_msg "volumd (${pid}) is paused (SIGSTOP); resuming temporarily" I
+                    if kill -CONT "${pid}" 2>/dev/null ; then
+                        VOLUMD_WAS_STOPPED="${VOLUMD_WAS_STOPPED} ${pid}"
+                    fi
+                fi
+                ;;
+        esac
+    done
+    if [ -n "${VOLUMD_WAS_STOPPED}" ] ; then
+        trap restore_volumd_state EXIT INT TERM
+    fi
+}
+
+restore_volumd_state() {
+    if [ -n "${VOLUMD_WAS_STOPPED}" ] ; then
+        sleep 1
+        local pid
+        for pid in ${VOLUMD_WAS_STOPPED} ; do
+            kh_msg "re-pausing volumd (${pid}) with SIGSTOP" I
+            kill -STOP "${pid}" 2>/dev/null || true
+        done
+        VOLUMD_WAS_STOPPED=""
+    fi
+}
+
 usbnet_to_usbms() {
     kh_msg "switching from usbnet to usbms" I
 
@@ -165,6 +203,8 @@ usbnet_to_usbms() {
             exit 0
         fi
     fi
+
+    resume_volumd_if_stopped
 
     # If sshd is bound only to usb0, stop it before usb0 disappears
     if [ "${USE_WIFI}" = "false" ] && is_sshd_running ; then
@@ -208,6 +248,7 @@ usbnet_to_usbms() {
 
 usbms_to_usbnet() {
     kh_msg "switching from usbms to usbnet" I
+    resume_volumd_if_stopped
 
     local max_volumd_wait=10
     local wait_iter=1
@@ -239,6 +280,11 @@ usbms_to_usbnet() {
         sleep 1
     done
 
+    if [ ! -e /sys/class/net/usb0 ] ; then
+        kh_msg "usb0 is still not up (another USB gadget may be holding UDC)" E v
+        return 1
+    fi
+
     kh_msg "reconfiguring usb0 interface" I q
     ifconfig usb0 "${KINDLE_IP}"
     if [ $? -ne 0 ] ; then
@@ -252,8 +298,17 @@ usbms_to_usbnet() {
 }
 
 toggle_usbnet() {
-    if lsmod | grep -q g_ether ; then
-        usbnet_to_usbms
+    if [ -e /sys/class/net/usb0 ] || lsmod | grep -q g_ether ; then
+        if [ ! -e /sys/class/net/usb0 ] ; then
+            # g_ether is stuck pending without usb0; unload it cleanly first
+            kh_msg "g_ether loaded without usb0; resetting" W
+            resume_volumd_if_stopped
+            lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 0 >/dev/null 2>&1 || true
+            rmmod g_ether 2>/dev/null || true
+            usbms_to_usbnet
+        else
+            usbnet_to_usbms
+        fi
     else
         usbms_to_usbnet
     fi
