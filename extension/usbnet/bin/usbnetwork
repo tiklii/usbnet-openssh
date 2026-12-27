@@ -1,0 +1,277 @@
+#!/bin/sh
+#
+# Manage OpenSSH (sshd) and USBNetwork (g_ether / usb0) independently.
+# Based on NiLuJe's USBNetwork and notmarek's kindle-usbnetlite.
+#
+# Usage: usbnetwork [sshd-start|sshd-stop|sshd-toggle|usbnet-toggle|usbms]
+#
+
+KH_HACKNAME="usbnet"
+
+_COMMON="/mnt/base-us/${KH_HACKNAME}/bin/common.sh"
+if [ -f "${_COMMON}" ] ; then
+    . "${_COMMON}"
+else
+    [ -f "/etc/upstart/functions" ] && . /etc/upstart/functions
+    command -v f_log >/dev/null 2>&1 && f_log W usbnet script "" "couldn't source common.sh from '${_COMMON}'"
+    exit 0
+fi
+
+if [ "$(id -u)" -ne 0 ] ; then
+    kh_msg "unprivileged user, aborting" E v
+    exit 1
+fi
+
+# Ensure config exists (upgrades never overwrite an existing etc/config)
+if [ ! -f "${USBNET_IFCONFIG}" ] && [ -f "${USBNET_IFCONFIG}.default" ] ; then
+    cp "${USBNET_IFCONFIG}.default" "${USBNET_IFCONFIG}"
+fi
+
+# Load config
+if [ -f "${USBNET_IFCONFIG}" ] ; then
+    sed -e "s/$(printf '\r')$//g" -i "${USBNET_IFCONFIG}"
+    . "${USBNET_IFCONFIG}"
+else
+    kh_msg "!! usbnet config is missing, using defaults" W a "missing usbnet config"
+fi
+
+# Sanitize config values
+if [ -z "${KINDLE_IP}" ] ; then
+    KINDLE_IP=192.168.15.244
+    kh_msg "!! broken KINDLE_IP, restoring default" W a "broken KINDLE_IP"
+fi
+if [ "${USE_WIFI}" != "true" ] && [ "${USE_WIFI}" != "false" ] ; then
+    USE_WIFI="true"
+    kh_msg "!! broken USE_WIFI, restoring default" W a "broken USE_WIFI"
+fi
+if [ -z "${PORT}" ] ; then
+    PORT="2224"
+    kh_msg "!! broken PORT, restoring default" W a "broken PORT"
+fi
+
+SSH_DAEMON_OPTS="${SSH_DAEMON_OPTS} -o Port=${PORT}"
+if [ "${USE_WIFI}" = "false" ] ; then
+    # OpenSSH ListenAddress requires an IP address (not an interface name like usb0)
+    SSH_DAEMON_OPTS="${SSH_DAEMON_OPTS} -o ListenAddress=${KINDLE_IP}"
+fi
+
+open_wifi_firewall() {
+    if [ "${USE_WIFI}" = "true" ] ; then
+        kh_msg "allowing tcp port ${PORT} on wlan0" I
+        iptables -C INPUT -i wlan0 -p tcp --dport "${PORT}" -j ACCEPT 2>/dev/null || \
+            iptables -I INPUT -i wlan0 -p tcp --dport "${PORT}" -j ACCEPT
+    fi
+}
+
+close_wifi_firewall() {
+    while iptables -C INPUT -i wlan0 -p tcp --dport "${PORT}" -j ACCEPT 2>/dev/null ; do
+        iptables -D INPUT -i wlan0 -p tcp --dport "${PORT}" -j ACCEPT
+    done
+}
+
+ensure_sshd_ready() {
+    mkdir -p /var/empty "${USBNET_BASEDIR}/run" "${USBNET_BASEDIR}/etc/ssh"
+    chmod 755 /var/empty
+
+    for bin in \
+        "${USBNET_BASEDIR}/sbin/sshd" \
+        "${USBNET_BASEDIR}/bin/ssh-keygen" \
+        "${USBNET_BASEDIR}/libexec/sshd-session" \
+        "${USBNET_BASEDIR}/libexec/sshd-auth" \
+        "${USBNET_BASEDIR}/libexec/sftp-server"
+    do
+        [ -x "${bin}" ] || chmod +x "${bin}"
+    done
+
+    # Create authorized_keys on first run (never shipped in zip so upgrades don't overwrite it)
+    # and strip Windows CRLF line endings if edited on Windows.
+    local authkeys="${USBNET_BASEDIR}/etc/ssh/authorized_keys"
+    if [ -f "${authkeys}" ] ; then
+        sed -e "s/$(printf '\r')$//g" -i "${authkeys}"
+    else
+        printf '# Paste your SSH public key(s) here, one per line\n' > "${authkeys}"
+        kh_msg "created empty authorized_keys; add your public key to log in" W v
+    fi
+
+    local hostkey="${USBNET_BASEDIR}/etc/ssh/ssh_host_ed25519_key"
+    if [ ! -f "${hostkey}" ] ; then
+        kh_msg "generating ed25519 host key" I
+        "${USBNET_BASEDIR}/bin/ssh-keygen" -t ed25519 -f "${hostkey}" -N ""
+    fi
+}
+
+start_sshd() {
+    if is_sshd_running ; then
+        kh_msg "SSHD is already running (port ${PORT})" I v
+        return 0
+    fi
+
+    if [ "${USE_WIFI}" = "false" ] && [ ! -e /sys/class/net/usb0 ] ; then
+        kh_msg "Turn on USBNet or SSH over WiFi first" W v
+        return 1
+    fi
+
+    # Remove stale pidfile left behind after reboot/crash
+    [ -f "${SSH_PID}" ] && rm -f "${SSH_PID}"
+
+    ensure_sshd_ready
+    kh_msg "starting sshd on port ${PORT}" I
+    /sbin/start-stop-daemon -q -p "${SSH_PID}" -x "${SSH_DAEMON}" -S -- ${SSH_DAEMON_OPTS}
+    if [ $? -ne 0 ] ; then
+        kh_msg "failed to start sshd" E v
+        return 1
+    fi
+
+    if open_wifi_firewall ; then
+        kh_msg "SSHD ON (port ${PORT})" I v
+    else
+        kh_msg "SSHD ON (port ${PORT}, WiFi iptables rule FAILED)" W v
+    fi
+}
+
+stop_sshd() {
+    if is_sshd_running ; then
+        kh_msg "stopping sshd" I
+        /sbin/start-stop-daemon -q -p "${SSH_PID}" -x "${SSH_DAEMON}" -K
+        if [ $? -ne 0 ] ; then
+            kh_msg "failed to stop sshd" E v
+        fi
+    fi
+    rm -f "${SSH_PID}"
+    close_wifi_firewall
+    kh_msg "SSHD OFF" I v
+}
+
+toggle_sshd() {
+    if is_sshd_running ; then
+        stop_sshd
+    else
+        start_sshd
+    fi
+}
+
+usbnet_to_usbms() {
+    kh_msg "switching from usbnet to usbms" I
+
+    if [ "${IS_KOA2}" = "true" ] || [ "${IS_KOA3}" = "true" ] ; then
+        if [ "$(cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null)" != "1" ] ; then
+            kh_msg "will *only* switch to usbms while plugged in, plug your kindle back in" W v "must be plugged in to safely do that"
+            exit 0
+        fi
+    fi
+
+    # If sshd is bound only to usb0, stop it before usb0 disappears
+    if [ "${USE_WIFI}" = "false" ] && is_sshd_running ; then
+        stop_sshd
+    fi
+
+    kh_msg "bringing usb0 interface down" I q
+    ifconfig usb0 down || true
+
+    kh_msg "setting volumd useUsbForNetwork 0" I q
+    lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 0
+
+    sleep 1
+    kh_msg "sending usbUnconfigured event" I q
+    lipc-send-event -r 3 -d 2 com.lab126.hal usbUnconfigured
+    sleep 2
+    kh_msg "sending usbPlugOut event" I q
+    lipc-send-event -r 3 -d 2 com.lab126.hal usbPlugOut
+    sleep 2
+
+    local max_volumd_wait=3
+    local wait_iter=1
+    while lsmod | grep -q g_ether ; do
+        wait_iter=$((wait_iter + 1))
+        if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
+            kh_msg "failed to disable usbnet" E v
+            if [ "$(cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null)" = "1" ] ; then
+                kh_msg "try to unplug the device" W v
+            else
+                kh_msg "try to plug & unplug the device" W v
+            fi
+            sleep 5
+            break
+        fi
+        kh_msg "volumd hasn't quite yet disabled usbnet mode" I q
+        sleep 2
+    done
+
+    kh_msg "USBNet OFF" I v
+}
+
+usbms_to_usbnet() {
+    kh_msg "switching from usbms to usbnet" I
+
+    local max_volumd_wait=10
+    local wait_iter=1
+    until lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 1 > /dev/null 2>&1 ; do
+        wait_iter=$((wait_iter + 1))
+        if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
+            kh_msg "failed to communicate with volumd, giving up" E v
+            sleep 5
+            exit 0
+        fi
+        kh_msg "volumd isn't quite up yet" I q
+        sleep 1
+    done
+
+    kh_msg "sending usbUnconfigured event" I q
+    lipc-send-event -r 3 -d 2 com.lab126.hal usbUnconfigured
+    kh_msg "sending usbPlugOut event" I q
+    lipc-send-event -r 3 -d 2 com.lab126.hal usbPlugOut
+
+    sleep 2
+    wait_iter=1
+    until [ -e /sys/class/net/usb0 ] ; do
+        wait_iter=$((wait_iter + 1))
+        if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
+            kh_msg "usb0 is still not up, giving up" W q
+            break
+        fi
+        kh_msg "usb0 is down" I q
+        sleep 1
+    done
+
+    kh_msg "reconfiguring usb0 interface" I q
+    ifconfig usb0 "${KINDLE_IP}"
+    if [ $? -ne 0 ] ; then
+        kh_msg "failed to set usb0 ip, this is bad" E v
+        sleep 5
+    else
+        kh_msg "USBNet ON (${KINDLE_IP})" I v
+    fi
+}
+
+toggle_usbnet() {
+    if lsmod | grep -q g_ether ; then
+        usbnet_to_usbms
+    else
+        usbms_to_usbnet
+    fi
+}
+
+case "${1:-usbnet-toggle}" in
+    sshd-start)    start_sshd ;;
+    sshd-stop)     stop_sshd ;;
+    sshd-toggle)   toggle_sshd ;;
+    usbnet-toggle) toggle_usbnet ;;
+    usbms)
+        if lsmod | grep -q g_ether ; then
+            wall "Switching back to USB MS; USB connection will disconnect."
+            usbnet_to_usbms
+        else
+            kh_msg "usbnet is already stopped" I
+        fi
+        ;;
+    status)
+        kh_msg "we're not using usbnetd, go away" I q
+        exit 1
+        ;;
+    *)
+        kh_msg "Usage: $0 [sshd-start|sshd-stop|sshd-toggle|usbnet-toggle|usbms]" W q
+        exit 1
+        ;;
+esac
+
+exit 0

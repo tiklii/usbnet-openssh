@@ -1,0 +1,18 @@
+# OpenSSH config for Kindle (/mnt/base-us/usbnet)
+# Key-only auth; no PAM (built with --without-pam and --without-shadow).
+# Port, PidFile, and ListenAddress are passed on the command line by bin/usbnetwork.
+
+HostKey /mnt/base-us/usbnet/etc/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /mnt/base-us/usbnet/etc/ssh/authorized_keys
+Subsystem sftp /mnt/base-us/usbnet/libexec/sftp-server
+PidFile /mnt/base-us/usbnet/run/sshd.pid
+
+StrictModes no
+PrintMotd no
+
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+
+ClientAliveInterval 15

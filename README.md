@@ -1,0 +1,119 @@
+# usbnet-openssh
+
+Minimal OpenSSH-based USBNet setup for Kindle — no Dropbear, no source patches, no `.bin` packaging, no Upstart/boot changes, key-only auth.
+
+- Static **OpenSSL 3.5.10 (LTS)** + static **OpenSSH 10.6p2** (musl, server-only)
+- Single drag-and-drop **`out/usbnet-openssh.zip`**
+- Lives at `/mnt/base-us/usbnet` (bypasses `/mnt/us` FUSE overlay) on port **`2224`**
+- Independent **SSHD** and **USBNetwork** toggles in KUAL
+
+## 1. Install
+
+1. Plug your Kindle into your PC (normal USB/MTP mode).
+2. Extract **`out/usbnet-openssh.zip`** directly to the **root of your Kindle drive** (at `/mnt/base-us/`). You should end up with:
+   - `usbnet/`
+   - `extensions/usbnet/`
+3. Create `usbnet/etc/ssh/authorized_keys` and paste your SSH public key into it (one key per line; Windows `\r` line endings are stripped automatically).
+   - *Password login is disabled — keys only.*
+   - *If skipped, first run creates a placeholder `authorized_keys` and shows a warning.*
+4. Eject and unplug your Kindle.
+5. Open **KUAL → USBNet (OpenSSH) → Toggle SSHD**.
+   - First run automatically creates `/var/empty`, `usbnet/run/`, copies `config.default` → `config`, creates `authorized_keys` if missing, and generates an ed25519 host key.
+
+**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved.
+
+**Uninstall:** Delete `usbnet/` and `extensions/usbnet/` from your Kindle drive.
+
+## 2. KUAL menu
+
+Open **KUAL → USBNet (OpenSSH)**:
+
+- **`* Toggle SSHD`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
+- **`* Toggle USBNetwork`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP. Unplug before toggling *(exception: Oasis 2/3 must be plugged in when switching back to USBMS)*.
+- **`* Toggle SSH over WiFi`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
+- **`- Status`** — prints USB mode, SSHD state, port, and WiFi setting
+- **`- Version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
+
+> **USBMS vs. MTP note:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted while plugged into a PC, so `Toggle SSHD` over WiFi works alongside MTP. On older **USBMS** Kindles, plugging into a PC unmounts `/mnt/base-us` while exported — running `sshd` from `/mnt/base-us` is fine while unplugged, but new SSH logins fail while the PC owns the storage (switch to USBNet first if you need USB access).
+
+> **USB-only mode (`USE_WIFI="false"`):** `sshd` binds strictly to `KINDLE_IP` (`usb0`). Turn on USBNetwork before starting SSHD; turning USBNetwork off automatically stops SSHD.
+
+## 3. Connect
+
+### Over WiFi (default: `USE_WIFI="true"`)
+```bash
+ssh -p 2224 root@<kindle-wifi-ip>
+sftp -P 2224 root@<kindle-wifi-ip>
+```
+*(Kindle's firewall only filters `wlan0`, which `Toggle SSHD` opens/closes automatically. `usb0` is unfiltered.)*
+
+### Over USB cable
+Turn on **Toggle USBNetwork** and **Toggle SSHD**. The Kindle has **no DHCP server** on `usb0`, so set the PC's new USB Ethernet / RNDIS interface to a static IP in `192.168.15.x` (no gateway, no DNS):
+
+- **Linux (temporary):**
+  ```bash
+  ip link   # find the new interface (e.g. enp0s20f0u2 or usb0)
+  sudo ip addr add 192.168.15.201/24 dev <iface>
+  sudo ip link set <iface> up
+  ```
+- **Linux (persistent, NetworkManager):**
+  ```bash
+  nmcli connection add type ethernet ifname <iface> con-name kindle-usb \
+      ipv4.method manual ipv4.addresses 192.168.15.201/24 ipv4.never-default yes
+  ```
+- **Windows / macOS:** IPv4 Manual, IP `192.168.15.201`, Netmask `255.255.255.0`, Gateway/DNS blank.
+
+```bash
+ssh -p 2224 root@192.168.15.244
+sftp -P 2224 root@192.168.15.244
+```
+
+> **Multiple Kindles:** Set a different `KINDLE_IP` subnet in each Kindle's `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`).
+
+## 4. What happens on reboot?
+
+Nothing is installed in `/` or Upstart:
+- Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
+- `/var/empty` (tmpfs) disappears and is recreated automatically on the next `Toggle SSHD`.
+- All files under `usbnet/` and `extensions/usbnet/` persist; any stale `run/sshd.pid` is cleaned up automatically.
+
+## 5. Build from source
+
+**Prerequisites:**
+- [Bootlin `armv7-eabihf--musl`](https://toolchains.bootlin.com/) extracted at `~/toolchains/armv7-eabihf--musl` or `/opt/toolchains/armv7-eabihf--musl`
+- Host tools: `bash`, `curl`, `tar`, `make`, `perl`, `file`, `zip`
+- **NixOS:** run inside `nix-shell` (uses [shell.nix](shell.nix) for an FHS environment with no global config changes)
+
+```bash
+./build.sh openssl   # static OpenSSL 3.5.10 into deps/openssl/
+./build.sh openssh   # static OpenSSH 10.6p2 into out/usbnet/
+./build.sh package   # creates out/usbnet-openssh.zip
+# or simply: ./build.sh
+```
+
+```bash
+./build.sh clean      # remove build/, deps/, out/ (keep cached downloads/)
+./build.sh distclean  # also remove downloads/
+```
+
+### Versions & checksums
+Release versions and SHA-256 checksums live in [versions.env](versions.env) — edit that file to bump OpenSSL or OpenSSH. `build.sh` verifies both tarballs automatically before extracting.
+
+### Optional environment overrides
+
+| Variable | Default | Description |
+|---|---|---|
+| `OPENSSL_VERSION` | from `versions.env` | Override OpenSSL version (skips pinned SHA-256) |
+| `OPENSSH_VERSION` | from `versions.env` | Override OpenSSH version (skips pinned SHA-256) |
+| `PREFIX` | `/mnt/base-us/usbnet` | Runtime base path baked into OpenSSH |
+| `PRIVSEP_USER` | `nobody` | Unprivileged user for `sshd-auth` |
+| `PRIVSEP_PATH` | `/var/empty` | Empty chroot dir for `sshd-auth` |
+| `SANDBOX` | `no` | OpenSSH sandbox mode (`no` or `seccomp_filter`) |
+| `JOBS` | `$(nproc)` | Parallel build jobs |
+
+### Why these configure flags?
+- **`--without-pam`**: Kindle has no PAM (and no `UsePAM` in `sshd_config`).
+- **`--without-shadow`**: Avoids OpenSSH rejecting `root` as "locked" (`!` in `/etc/shadow`) for key-only login without patching source or editing `/etc/shadow`.
+- **`--with-sandbox=no`**: `rlimit` fails OpenSSH's cross-compile `select()` check, and older Kindle kernels may lack seccomp.
+- **`LDFLAGS="-static" --without-pie`**: Standalone musl binaries with no glibc dependency.
+- **`StrictModes no`** (`sshd_config`): Required because `/mnt/base-us` is FAT32.

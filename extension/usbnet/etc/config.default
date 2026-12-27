@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# IPv4 address assigned to usb0 in USBNet mode
+KINDLE_IP=192.168.15.244
+
+# SSH port
+PORT="2224"
+
+# Allow SSH over WiFi (adds/removes an iptables rule on wlan0 automatically)
+USE_WIFI="true"
