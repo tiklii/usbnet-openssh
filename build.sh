@@ -222,14 +222,15 @@ package() {
     fi
 
     local stage="${BUILD_DIR}/package"
-    local archive="${ROOT_DIR}/out/usbnet-openssh.zip"
+    local archive="${ROOT_DIR}/out/usbnet-openssh-${USBNET_VERSION}.zip"
 
     rm -rf "${stage}" "${archive}"
-    mkdir -p "${stage}/usbnet" "${stage}/extensions/usbnet"
+    mkdir -p "${stage}/usbnet" "${stage}/extensions/usbnet" "${stage}/koreader/plugins"
 
     cp -r "${OUT_DIR}/sbin" "${OUT_DIR}/bin" "${OUT_DIR}/libexec" "${stage}/usbnet/"
     cp -r "${ROOT_DIR}/extension/usbnet/"* "${stage}/usbnet/"
     cp -r "${ROOT_DIR}/extension/extensions/usbnet/"* "${stage}/extensions/usbnet/"
+    cp -r "${ROOT_DIR}/koreader/usbnetopenssh.koplugin" "${stage}/koreader/plugins/"
 
     # Stamp single source-of-truth version from versions.env into packaged files
     printf 'usbnet-openssh %s\n' "${USBNET_VERSION}" > "${stage}/usbnet/etc/VERSION"
@@ -237,7 +238,7 @@ package() {
 
     (
         cd "${stage}"
-        zip -r "${archive}" usbnet extensions
+        zip -r "${archive}" usbnet extensions koreader
     )
 
     echo "==> Created ${archive}"
@@ -260,7 +261,7 @@ Usage: ./build.sh [openssl|openssh|package|all|clean|distclean]
 
   openssl     Download and build static OpenSSL (${OPENSSL_VERSION})
   openssh     Download and build static OpenSSH (${OPENSSH_VERSION})
-  package     Bundle binaries + KUAL extension into out/usbnet-openssh.zip
+  package     Bundle binaries + KUAL extension into out/usbnet-openssh-${USBNET_VERSION}.zip
   all         Build OpenSSL, OpenSSH, and package zip (default)
   clean       Remove build/, deps/, out/ (keep cached tarballs)
   distclean   Remove downloads/ as well

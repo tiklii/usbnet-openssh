@@ -64,7 +64,7 @@ kh_msg() {
         *)   [ -f "${USBNET_BASEDIR}/verbose" ] && show="true" ;;
     esac
 
-    if [ "${show}" = "true" ] ; then
+    if [ "${show}" = "true" ] && [ "${USBNET_QUIET_SCREEN:-0}" != "1" ] ; then
         local out="${screen_msg}"
         [ "${lvl}" != "I" ] && out="[${lvl}] ${screen_msg}"
         if [ -n "${FBINK_BIN}" ] ; then

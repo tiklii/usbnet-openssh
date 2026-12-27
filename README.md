@@ -3,16 +3,17 @@
 Minimal OpenSSH-based USBNet setup for Kindle — no Dropbear, no source patches, no `.bin` packaging, no Upstart/boot changes, key-only auth.
 
 - Static **OpenSSL 3.5.10 (LTS)** + static **OpenSSH 10.6p2** (musl, server-only)
-- Single drag-and-drop **`out/usbnet-openssh.zip`**
+- Single drag-and-drop **`out/usbnet-openssh-<version>.zip`**
 - Lives at `/mnt/base-us/usbnet` (bypasses `/mnt/us` FUSE overlay) on port **`2224`**
 - Independent **SSHD** and **USBNetwork** toggles in KUAL
 
 ## 1. Install
 
 1. Plug your Kindle into your PC (normal USB/MTP mode).
-2. Extract **`out/usbnet-openssh.zip`** directly to the **root of your Kindle drive** (at `/mnt/base-us/`). You should end up with:
+2. Extract **`out/usbnet-openssh-<version>.zip`** directly to the **root of your Kindle drive** (at `/mnt/base-us/`). You should end up with:
    - `usbnet/`
-   - `extensions/usbnet/`
+   - `extensions/usbnet/` *(KUAL extension)*
+   - `koreader/plugins/usbnetopenssh.koplugin/` *(KOReader plugin — harmless if you don't use KOReader)*
 3. Create `usbnet/etc/ssh/authorized_keys` and paste your SSH public key into it (one key per line; Windows `\r` line endings are stripped automatically).
    - *Password login is disabled — keys only.*
    - *If skipped or empty, first run creates a placeholder `authorized_keys` and refuses to start SSHD until you add a key.*
@@ -27,7 +28,7 @@ cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/e
 
 **Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved.
 
-**Uninstall:** Delete `usbnet/` and `extensions/usbnet/` from your Kindle drive.
+**Uninstall:** Delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
 
 ## 2. KUAL menu
 
@@ -43,7 +44,13 @@ Open **KUAL → USBNet (OpenSSH)**:
 
 > **USB-only mode (`USE_WIFI="false"`):** `sshd` binds strictly to `KINDLE_IP` (`usb0`). Turn on USBNetwork before starting SSHD; turning USBNetwork off automatically stops SSHD.
 
-## 3. Connect
+## 3. KOReader plugin
+
+Included in the zip (installed to `koreader/plugins/usbnetopenssh.koplugin/`). Useful if you run KOReader in no-framework mode and don't want to exit to KUAL.
+
+Restart KOReader, then open **Tools → USBNet (OpenSSH)** (live checkmarks for `SSHD`, `USBNetwork`, and `SSH over WiFi`, plus `Status` and `Version`). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
+
+## 4. Connect
 
 ### Over WiFi (default: `USE_WIFI="true"`)
 ```bash
@@ -75,7 +82,7 @@ sftp -P 2224 root@192.168.15.244
 
 > **Multiple Kindles:** Set a different `KINDLE_IP` subnet in each Kindle's `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`).
 
-## 4. Troubleshooting
+## 5. Troubleshooting
 
 - **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and tap `* Toggle SSHD` again.
 - **`Permission denied (publickey)`:** Confirm the key in `authorized_keys` matches the private key your PC is sending (`ssh -i ~/.ssh/<key> -p 2224 root@<kindle-ip>`).
@@ -83,14 +90,14 @@ sftp -P 2224 root@192.168.15.244
 - **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
 - **Kindle reboots when turning USBNetwork off while unplugged:** Known intermittent kernel gadget quirk on some newer Kindles (e.g. Oasis 2/3, sometimes PW6). Switching back while plugged in avoids it.
 
-## 5. What happens on reboot?
+## 6. What happens on reboot?
 
 Nothing is installed in `/` or Upstart:
 - Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
 - `/var/empty` (tmpfs) disappears and is recreated automatically on the next `Toggle SSHD`.
 - All files under `usbnet/` and `extensions/usbnet/` persist; any stale `run/sshd.pid` is cleaned up automatically.
 
-## 6. Build from source
+## 7. Build from source
 
 **Prerequisites:**
 - [Bootlin `armv7-eabihf--musl`](https://toolchains.bootlin.com/) extracted at `~/toolchains/armv7-eabihf--musl` or `/opt/toolchains/armv7-eabihf--musl`
@@ -100,7 +107,7 @@ Nothing is installed in `/` or Upstart:
 ```bash
 ./build.sh openssl   # static OpenSSL 3.5.10 into deps/openssl/
 ./build.sh openssh   # static OpenSSH 10.6p2 into out/usbnet/
-./build.sh package   # creates out/usbnet-openssh.zip
+./build.sh package   # creates out/usbnet-openssh-<version>.zip
 # or simply: ./build.sh
 ```
 
