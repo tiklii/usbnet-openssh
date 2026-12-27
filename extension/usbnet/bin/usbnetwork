@@ -115,6 +115,12 @@ start_sshd() {
     [ -f "${SSH_PID}" ] && rm -f "${SSH_PID}"
 
     ensure_sshd_ready
+
+    if ! grep -qE '^[[:space:]]*[^#[:space:]]' "${USBNET_BASEDIR}/etc/ssh/authorized_keys" 2>/dev/null ; then
+        kh_msg "No SSH key in authorized_keys — add your public key first" W v
+        return 1
+    fi
+
     kh_msg "starting sshd on port ${PORT}" I
     /sbin/start-stop-daemon -q -p "${SSH_PID}" -x "${SSH_DAEMON}" -S -- ${SSH_DAEMON_OPTS}
     if [ $? -ne 0 ] ; then
@@ -238,8 +244,10 @@ usbms_to_usbnet() {
     if [ $? -ne 0 ] ; then
         kh_msg "failed to set usb0 ip, this is bad" E v
         sleep 5
-    else
+    elif is_sshd_running ; then
         kh_msg "USBNet ON (${KINDLE_IP})" I v
+    else
+        kh_msg "USBNet ON (${KINDLE_IP}; tap Toggle SSHD)" I v
     fi
 }
 

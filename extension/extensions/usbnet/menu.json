@@ -1,58 +1,55 @@
 {
 	"items": [
+	{
+		"name": "USBNet (OpenSSH)",
+		"priority": -1,
+		"items": [
 		{
-			"name": "USBNet (OpenSSH)",
-			"priority": -1,
-			"items": [
-				{
-					"name": "Show current version",
-					"action": "./bin/usbnet.sh",
-					"params": "show_version",
-					"exitmenu": false,
-					"checked": true,
-					"refresh": false,
-					"status": false,
-					"internal": "status Print the installed version"
-				},
-				{
-					"name": "Status (USBNet & SSHD)",
-					"action": "./bin/usbnet.sh",
-					"params": "usbnet_status",
-					"exitmenu": false,
-					"refresh": false,
-					"status": false,
-					"internal": "status Print current USBNetwork and SSHD status"
-				},
-				{
-					"name": "Toggle SSHD",
-					"action": "./bin/usbnet.sh",
-					"params": "toggle_sshd",
-					"exitmenu": false,
-					"checked": true,
-					"refresh": false,
-					"status": false,
-					"internal": "status Start or stop the OpenSSH server"
-				},
-				{
-					"name": "* Toggle USBNetwork *",
-					"action": "./bin/usbnet.sh",
-					"params": "toggle_usbnet",
-					"exitmenu": false,
-					"checked": true,
-					"refresh": false,
-					"status": false,
-					"internal": "status Switch USB gadget between USBNet and USBMS/MTP"
-				},
-				{
-					"name": "** Toggle SSH over WiFi **",
-					"action": "./bin/usbnet.sh",
-					"params": "toggle_wifi",
-					"exitmenu": false,
-					"refresh": false,
-					"status": false,
-					"internal": "status Allow or block SSH over WiFi"
-				}
-			]
+			"name": "* Toggle SSHD",
+			"action": "./bin/usbnet.sh",
+			"params": "toggle_sshd",
+			"exitmenu": false,
+			"refresh": false,
+			"status": false,
+			"internal": "status Start or stop the OpenSSH server"
+		},
+		{
+			"name": "* Toggle USBNetwork",
+			"action": "./bin/usbnet.sh",
+			"params": "toggle_usbnet",
+			"exitmenu": false,
+			"refresh": false,
+			"status": false,
+			"internal": "status Switch USB gadget between USBNet and USBMS/MTP"
+		},
+		{
+			"name": "* Toggle SSH over WiFi",
+			"action": "./bin/usbnet.sh",
+			"params": "toggle_wifi",
+			"exitmenu": false,
+			"refresh": false,
+			"status": false,
+			"internal": "status Allow or block SSH over WiFi"
+		},
+		{
+			"name": "- Status",
+			"action": "./bin/usbnet.sh",
+			"params": "usbnet_status",
+			"exitmenu": false,
+			"refresh": false,
+			"status": false,
+			"internal": "status Print current USBNetwork and SSHD status"
+		},
+		{
+			"name": "- Version",
+			"action": "./bin/usbnet.sh",
+			"params": "show_version",
+			"exitmenu": false,
+			"refresh": false,
+			"status": false,
+			"internal": "status Print the installed version"
 		}
+		]
+	}
 	]
 }

@@ -65,13 +65,13 @@ kh_msg() {
     esac
 
     if [ "${show}" = "true" ] ; then
-        local tag="N"
-        [ "${lvl}" != "I" ] && tag="N ${lvl}"
+        local out="${screen_msg}"
+        [ "${lvl}" != "I" ] && out="[${lvl}] ${screen_msg}"
         if [ -n "${FBINK_BIN}" ] ; then
             "${FBINK_BIN}" -qpmL -y -4 " " >/dev/null 2>&1
-            "${FBINK_BIN}" -qpm -y -4 "${tag} ${screen_msg}" >/dev/null 2>&1
+            "${FBINK_BIN}" -qpm -y -4 "${out}" >/dev/null 2>&1
         elif command -v eips >/dev/null 2>&1 ; then
-            eips 0 38 " ${tag} ${screen_msg} " >/dev/null 2>&1
+            eips 0 38 " ${out} " >/dev/null 2>&1
         fi
     fi
 }

@@ -231,6 +231,10 @@ package() {
     cp -r "${ROOT_DIR}/extension/usbnet/"* "${stage}/usbnet/"
     cp -r "${ROOT_DIR}/extension/extensions/usbnet/"* "${stage}/extensions/usbnet/"
 
+    # Stamp single source-of-truth version from versions.env into packaged files
+    printf 'usbnet-openssh %s\n' "${USBNET_VERSION}" > "${stage}/usbnet/etc/VERSION"
+    sed -i "s|<version>[^<]*</version>|<version>${USBNET_VERSION}</version>|" "${stage}/extensions/usbnet/config.xml"
+
     (
         cd "${stage}"
         zip -r "${archive}" usbnet extensions

@@ -15,10 +15,15 @@ Minimal OpenSSH-based USBNet setup for Kindle — no Dropbear, no source patches
    - `extensions/usbnet/`
 3. Create `usbnet/etc/ssh/authorized_keys` and paste your SSH public key into it (one key per line; Windows `\r` line endings are stripped automatically).
    - *Password login is disabled — keys only.*
-   - *If skipped, first run creates a placeholder `authorized_keys` and shows a warning.*
+   - *If skipped or empty, first run creates a placeholder `authorized_keys` and refuses to start SSHD until you add a key.*
 4. Eject and unplug your Kindle.
-5. Open **KUAL → USBNet (OpenSSH) → Toggle SSHD**.
+5. Open **KUAL → USBNet (OpenSSH) → `* Toggle SSHD`**.
    - First run automatically creates `/var/empty`, `usbnet/run/`, copies `config.default` → `config`, creates `authorized_keys` if missing, and generates an ed25519 host key.
+
+*Already have another SSH session to the Kindle? Append your key directly from your PC:*
+```bash
+cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/etc/ssh && cat >> /mnt/base-us/usbnet/etc/ssh/authorized_keys'
+```
 
 **Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved.
 
@@ -70,14 +75,22 @@ sftp -P 2224 root@192.168.15.244
 
 > **Multiple Kindles:** Set a different `KINDLE_IP` subnet in each Kindle's `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`).
 
-## 4. What happens on reboot?
+## 4. Troubleshooting
+
+- **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and tap `* Toggle SSHD` again.
+- **`Permission denied (publickey)`:** Confirm the key in `authorized_keys` matches the private key your PC is sending (`ssh -i ~/.ssh/<key> -p 2224 root@<kindle-ip>`).
+- **`Connection refused`:** Run `- Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
+- **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
+- **Kindle reboots when turning USBNetwork off while unplugged:** Known intermittent kernel gadget quirk on some newer Kindles (e.g. Oasis 2/3, sometimes PW6). Switching back while plugged in avoids it.
+
+## 5. What happens on reboot?
 
 Nothing is installed in `/` or Upstart:
 - Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
 - `/var/empty` (tmpfs) disappears and is recreated automatically on the next `Toggle SSHD`.
 - All files under `usbnet/` and `extensions/usbnet/` persist; any stale `run/sshd.pid` is cleaned up automatically.
 
-## 5. Build from source
+## 6. Build from source
 
 **Prerequisites:**
 - [Bootlin `armv7-eabihf--musl`](https://toolchains.bootlin.com/) extracted at `~/toolchains/armv7-eabihf--musl` or `/opt/toolchains/armv7-eabihf--musl`
@@ -97,7 +110,7 @@ Nothing is installed in `/` or Upstart:
 ```
 
 ### Versions & checksums
-Release versions and SHA-256 checksums live in [versions.env](versions.env) — edit that file to bump OpenSSL or OpenSSH. `build.sh` verifies both tarballs automatically before extracting.
+Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [versions.env](versions.env) — edit that single file to bump a version. `build.sh` verifies both tarballs automatically and stamps `USBNET_VERSION` into `etc/VERSION` and `config.xml` during packaging.
 
 ### Optional environment overrides
 
