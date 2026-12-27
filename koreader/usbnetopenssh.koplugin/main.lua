@@ -144,7 +144,9 @@ end
 local function runScript(arg)
     -- Clear KOReader's LD_LIBRARY_PATH/LD_PRELOAD so Kindle system tools (lipc, kdb, ifconfig) run cleanly
     local log = "/tmp/usbnet-openssh.log"
-    local cmd = 'exec >>' .. log .. ' 2>&1; '
+    local cmd = 'if [ -f ' .. log .. ' ] && [ "$(wc -c < ' .. log .. ')" -gt 102400 ]; then '
+        .. 'tail -c 51200 ' .. log .. ' > ' .. log .. '.tmp && mv ' .. log .. '.tmp ' .. log .. '; fi; '
+        .. 'exec >>' .. log .. ' 2>&1; '
         .. 'echo "=== $(date) | arg=' .. arg .. ' ==="; '
         .. 'USBNET_QUIET_SCREEN=1 LD_LIBRARY_PATH="" LD_PRELOAD="" '
         .. 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" '

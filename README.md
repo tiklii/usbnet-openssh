@@ -89,6 +89,7 @@ sftp -P 2224 root@192.168.15.244
 - **`Connection refused`:** Run `- Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
 - **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
 - **Kindle reboots when turning USBNetwork off while unplugged:** Known intermittent kernel gadget quirk on some newer Kindles (e.g. Oasis 2/3, sometimes PW6). Switching back while plugged in avoids it.
+- **Logs:** Actions triggered from KOReader log to `/tmp/usbnet-openssh.log` (in RAM, capped at 100 KB, cleared on reboot). All actions also log to `/var/log/messages` (`grep -i usbnet /var/log/messages | tail -n 30`).
 
 ## 6. What happens on reboot?
 

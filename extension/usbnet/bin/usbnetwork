@@ -160,7 +160,6 @@ toggle_sshd() {
 # Resume it only for the USB gadget switch, then re-pause it on exit.
 VOLUMD_WAS_STOPPED=""
 resume_volumd_if_stopped() {
-    VOLUMD_WAS_STOPPED=""
     local p c s pid
     for p in /proc/[0-9]* ; do
         c=$(tr '\0' ' ' < "${p}/cmdline" 2>/dev/null)
@@ -252,7 +251,7 @@ usbms_to_usbnet() {
 
     local max_volumd_wait=10
     local wait_iter=1
-    until lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 1 > /dev/null 2>&1 ; do
+    until lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 1 ; do
         wait_iter=$((wait_iter + 1))
         if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
             kh_msg "failed to communicate with volumd, giving up" E v
