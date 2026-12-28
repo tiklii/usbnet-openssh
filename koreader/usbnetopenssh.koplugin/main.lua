@@ -252,7 +252,7 @@ function USBNetOpenSSH:toggleSshd(touchmenu_instance)
         if cfg.USE_WIFI ~= "false" and Device.retrieveNetworkInfo then
             net_info = "\n" .. Device:retrieveNetworkInfo()
         elseif isUsbnetOn() then
-            net_info = "\n" .. T(_("USB IP: %1"), cfg.KINDLE_IP)
+            net_info = "\n" .. T(_("USB IP: %1"), getUsb0Ip() or cfg.KINDLE_IP)
         end
         notify(T(_("OpenSSH started.\n\nPort: %1%2"), cfg.PORT, net_info), 8)
     elseif not was_running then
@@ -289,6 +289,8 @@ function USBNetOpenSSH:toggleUsbnet(touchmenu_instance)
             msg = msg .. "\n" .. _("Tap OpenSSH server to start SSH.")
         end
         notify(msg, 4)
+    elseif not was_on then
+        notify(_("Failed to turn on USBNetwork.\n(Another USB gadget may be holding UDC; try unplugging first.)"), 5, "notice-warning")
     else
         notify(_("USBNetwork OFF (USBMS/MTP)"), 3)
     end

@@ -51,7 +51,7 @@ Open **KUAL → USBNet (OpenSSH)**:
 - **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
 - **`Status`** — prints USB mode, live USB IP (when on), SSHD state, port, and WiFi setting
 
-> **USBMS vs. MTP note:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted while plugged into a PC, so `Toggle SSHD` over WiFi works alongside MTP. On older **USBMS** Kindles, plugging into a PC unmounts `/mnt/base-us` while exported — running `sshd` from `/mnt/base-us` is fine while unplugged, but new SSH logins fail while the PC owns the storage (switch to USBNet first if you need USB access).
+> **USBMS vs. MTP:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted when plugged into a PC in MTP mode, so SSH over WiFi works alongside MTP. On older **USBMS** Kindles *(not yet tested)*, plugging into a PC in USBMS mode exports/unmounts `/mnt/base-us`, so new SSH logins are expected to fail until you unplug (or switch to USBNet first).
 
 > **USB-only mode (`USE_WIFI="false"`):** `sshd` binds strictly to `KINDLE_IP` (`usb0`). Turn on USBNetwork before starting SSHD; turning USBNetwork off automatically stops SSHD.
 
@@ -79,12 +79,12 @@ Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (live 
 ssh -p 2224 root@<kindle-wifi-ip>
 sftp -P 2224 root@<kindle-wifi-ip>
 ```
-*(Kindle's firewall only filters `wlan0`, which `Toggle SSHD` opens/closes automatically. `usb0` is unfiltered.)*
+*(Kindle's firewall only filters `wlan0`, which starting/stopping SSHD opens/closes automatically. `usb0` is unfiltered.)*
 
 ### Over USB cable
-Turn on `* Toggle USBNetwork *` and `* Toggle SSHD *`, then plug the Kindle into your PC.
+Turn on **USBNetwork** and **SSHD** (from KUAL or KOReader), then plug the Kindle into your PC.
 
-By default (`USE_DHCP="true"`), the Kindle runs BusyBox `udhcpd` on `usb0` and automatically assigns your PC an IP in the Kindle's subnet (e.g. `192.168.15.200–210/24`) with **no gateway and no DNS** (so your normal internet stays untouched). Wait a couple of seconds, then connect:
+By default (`USE_DHCP="true"`), the Kindle runs BusyBox `udhcpd` on `usb0` and automatically gives **your PC** an IP in the same subnet (e.g. `192.168.15.100–110/24`), with **no gateway and no DNS** so your normal internet stays untouched. Wait a couple of seconds, then connect to **the Kindle's IP** (`KINDLE_IP`, default `192.168.15.244`):
 
 ```bash
 ssh -p 2224 root@192.168.15.244
@@ -113,7 +113,17 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
       ipv4.method manual ipv4.addresses 192.168.15.201/24 ipv4.never-default yes
   ```
   *(`ifname` is NetworkManager's flag for that interface name.)*
-- **Windows / macOS:** IPv4 Manual, IP `192.168.15.201`, Netmask `255.255.255.0`, Gateway/DNS blank.
+- **Windows:** (I'm not a windows user; not tested)
+  1. Press `Win + R`, type `ncpa.cpl`, and press Enter (**Network Connections**).
+  2. Find the new **USB Ethernet / RNDIS** adapter (often labeled *Ethernet 2* or *Remote NDIS...*).
+     - *Missing or yellow warning in **Device Manager**?* Right-click it → **Update driver** → **Browse my computer** → **Let me pick from a list** → **Network adapters** → **Microsoft** → **USB RNDIS6 Adapter** (or **Remote NDIS Compatible Device**).
+  3. Right-click the adapter → **Properties** → **Internet Protocol Version 4 (TCP/IPv4)** → **Properties**.
+  4. Select **Use the following IP address**:
+     - IP address: `192.168.15.201`
+     - Subnet mask: `255.255.255.0`
+     - Default gateway & DNS: *(leave blank)*
+  5. Click **OK** → **OK**.
+- **macOS:** System Settings → Network → select the new **RNDIS/Ethernet Gadget** interface → Configure IPv4: **Manually**, IP `192.168.15.201`, Subnet mask `255.255.255.0`, Router/DNS blank.
 
 > **Multiple Kindles:**
 > - **One at a time:** You can leave both at `192.168.15.244`, or change just the last octet (e.g. `.244` / `.245`) to avoid SSH `known_hosts` clashes.
@@ -122,9 +132,9 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
 
 ## 5. Troubleshooting
 
-- **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and tap `* Toggle SSHD *` again.
+- **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and start SSHD again.
 - **`Permission denied (publickey)`:** Confirm the key in `authorized_keys` matches the private key your PC is sending (`ssh -i ~/.ssh/<key> -p 2224 root@<kindle-ip>`).
-- **`Connection refused`:** Run `Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
+- **`Connection refused`:** Check `Status` to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
 - **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
 - **PC gets `169.254.x.x` (`link-local`) instead of `192.168.15.x` (modern Linux / NetworkManager):** Recent `systemd` (`82-net-auto-link-local.hwdb`) tags the Kindle's `0525:a4a2` USB gadget as `ID_NET_AUTO_LINK_LOCAL_ONLY=1`, so NetworkManager auto-creates its profile (e.g. `Wired connection 1`) with `ipv4.method: link-local` and ignores DHCP. Check the profile name with `nmcli -f NAME,TYPE,DEVICE connection show` and switch it to DHCP once (modify it — don't delete it):
   ```bash

@@ -242,12 +242,12 @@ start_dhcpd() {
 
     local prefix="${KINDLE_IP%.*}"
     local last="${KINDLE_IP##*.}"
-    local pool_start=200
-    local pool_end=210
+    local pool_start=100
+    local pool_end=110
     case "${last}" in
         ''|*[!0-9]*) ;;
         *)
-            if [ "${last}" -ge 199 ] && [ "${last}" -le 211 ] ; then
+            if [ "${last}" -ge 99 ] && [ "${last}" -le 111 ] ; then
                 pool_start=10
                 pool_end=20
             fi
@@ -305,9 +305,11 @@ usbnet_to_usbms() {
 
     local max_volumd_wait=3
     local wait_iter=1
+    local failed=0
     while lsmod | grep -q g_ether ; do
         wait_iter=$((wait_iter + 1))
         if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
+            failed=1
             kh_msg "failed to disable usbnet" E v
             if is_usb_connected ; then
                 kh_msg "try to unplug the device" W v
@@ -321,11 +323,19 @@ usbnet_to_usbms() {
         sleep 2
     done
 
-    kh_msg "USBNet OFF" I v
+    if [ "${failed}" -eq 0 ] ; then
+        kh_msg "USBNet OFF" I v
+    fi
 }
 
 usbms_to_usbnet() {
     kh_msg "switching from usbms to usbnet" I
+
+    if [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
+        kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
+        return 1
+    fi
+
     resume_volumd_if_stopped
 
     local max_volumd_wait=10
