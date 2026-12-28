@@ -5,6 +5,7 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 ## Features
 
 - **OpenSSH + SFTP server** — static OpenSSH & OpenSSL (LTS) compiled with musl (pinned versions in [versions.env](versions.env)), key-only authentication
+- **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6)
 - **Independent controls** — toggle **USBNetwork**, **SSHD**, and **SSH over WiFi** separately
 - **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader (including no-framework mode and without KUAL), with live status, Dispatcher actions, and SSH port / USB IP dialogs
 - **Built-in USB DHCP** — uses stock BusyBox `udhcpd` on `usb0` (no gateway/DNS, so your PC's internet stays untouched), with manual static IP fallback
@@ -48,7 +49,7 @@ cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/e
 
 Open **KUAL → USBNet (OpenSSH)**:
 
-<img src="docs/kual-menu.png" width="320" alt="KUAL menu showing USBNet (OpenSSH) options and Status output">
+<img src="docs/kual-menu.png" width="450" alt="KUAL menu showing USBNet (OpenSSH) options and Status output">
 
 - **`Show current version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
 - **`* Toggle USBNetwork *`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP.
@@ -80,7 +81,7 @@ Useful if you run KOReader in no-framework mode and don't want to exit to KUAL.
 
 Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (live checkmarks for `OpenSSH server`, `USBNetwork`, and `SSH over WiFi`, plus `Status`, `SSH public key path`, `Version`, and gesture actions via Dispatcher). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
 
-<img src="docs/koreader-menu.png" width="320" alt="KOReader USBNet (OpenSSH) menu">
+<img src="docs/koreader-menu.png" width="450" alt="KOReader USBNet (OpenSSH) menu">
 
 ## 4. Connect
 
@@ -165,7 +166,7 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
 
 Nothing is installed in `/` or Upstart in `1.x` (boot integration may be added in `2.x`):
 - Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
-- `/var/empty` (tmpfs) disappears and is recreated automatically on the next `Toggle SSHD`.
+- `/var/empty` (tmpfs) disappears and is recreated automatically the next time SSHD starts.
 - All files under `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` persist; any stale `run/sshd.pid` is cleaned up automatically.
 
 ## 7. Build from source
