@@ -46,11 +46,10 @@ local function readFile(path)
     return content
 end
 
-local function isOasis2Or3()
+local function isPW6()
     local usid = readFile("/proc/usid")
     if not usid or #usid < 6 then return false end
-    local model = usid:sub(4, 6)
-    return KOA2_MODELS[model] or KOA3_MODELS[model] or false
+    return PW6_MODELS[usid:sub(4, 6)] or false
 end
 
 local function needsPluggedForUsbms()
@@ -266,20 +265,13 @@ end
 function USBNetOpenSSH:toggleUsbnet(touchmenu_instance)
     local was_on = isUsbnetOn()
     if was_on then
-        if needsPluggedForUsbms() then
-            if not isPluggedIn() then
-                notify(_("Plug your Kindle into a PC to safely turn off USBNetwork."), 4, "notice-warning")
-                return
-            end
-        elseif isPluggedIn() then
-            notify(_("Unplug your Kindle before turning off USBNetwork."), 4, "notice-warning")
+        if needsPluggedForUsbms() and not isPluggedIn() then
+            notify(_("Plug your Kindle into a PC to safely turn off USBNetwork."), 4, "notice-warning")
             return
         end
-    else
-        if not isOasis2Or3() and isPluggedIn() then
-            notify(_("Unplug your Kindle before turning on USBNetwork."), 4, "notice-warning")
-            return
-        end
+    elseif isPW6() and isPluggedIn() then
+        notify(_("Unplug your Kindle before turning on USBNetwork."), 4, "notice-warning")
+        return
     end
 
     runScript("usbnet-toggle")

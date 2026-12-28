@@ -43,18 +43,12 @@ toggle_sshd()
 
 toggle_usbnet()
 {
-	if [ -e /sys/class/net/usb0 ] ; then
-		# Turning OFF: KOA2/KOA3/PW6 must be plugged in; other models must be unplugged
-		if [ "${NEEDS_PLUGGED_FOR_USBMS}" != "true" ] && is_usb_connected ; then
-			kh_msg "unplug your kindle before turning off usbnet" W v "unplug kindle first"
-			return 1
-		fi
-	else
-		# Turning ON: non-KOA2/KOA3 models (including PW6) must be unplugged
-		if [ "${IS_KOA2}" != "true" ] && [ "${IS_KOA3}" != "true" ] && is_usb_connected ; then
-			kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
-			return 1
-		fi
+	# Turning ON on PW6 must be unplugged (mtpgadget holds the USB controller while plugged in).
+	# Turning OFF for KOA2/KOA3/PW6 is enforced in bin/usbnetwork.
+	# Other models are left unguarded until tested (older USBMS models prefer unplugged; newer MTP models may match PW6).
+	if [ ! -e /sys/class/net/usb0 ] && [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
+		kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
+		return 1
 	fi
 	kh_msg "Toggle USBNetwork" I a
 	sh "${USBNET_BINDIR}/usbnetwork" usbnet-toggle
