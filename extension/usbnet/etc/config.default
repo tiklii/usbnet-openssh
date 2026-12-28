@@ -8,3 +8,6 @@ PORT="2224"
 
 # Allow SSH over WiFi (adds/removes an iptables rule on wlan0 automatically)
 USE_WIFI="true"
+
+# Serve DHCP on usb0 via BusyBox udhcpd (no gateway/DNS, plug-and-play USB)
+USE_DHCP="true"

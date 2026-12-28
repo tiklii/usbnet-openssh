@@ -48,6 +48,13 @@ if [ -z "${PORT}" ] ; then
     PORT="2224"
     kh_msg "!! broken PORT, restoring default" W a "broken PORT"
 fi
+if [ "${USE_DHCP}" != "true" ] && [ "${USE_DHCP}" != "false" ] ; then
+    USE_DHCP="true"
+fi
+
+DHCPD_CONF="/tmp/usbnet-udhcpd.conf"
+DHCPD_LEASES="/tmp/usbnet-udhcpd.leases"
+DHCPD_PID="/tmp/usbnet-udhcpd.pid"
 
 SSH_DAEMON_OPTS="${SSH_DAEMON_OPTS} -o Port=${PORT}"
 if [ "${USE_WIFI}" = "false" ] ; then
@@ -193,6 +200,78 @@ restore_volumd_state() {
     fi
 }
 
+stop_dhcpd() {
+    local pid p c killed_pid=""
+    if [ -f "${DHCPD_PID}" ] ; then
+        pid=$(cat "${DHCPD_PID}" 2>/dev/null)
+        if [ -n "${pid}" ] && [ -r "/proc/${pid}/cmdline" ] ; then
+            c=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null)
+            case "${c}" in
+                *"${DHCPD_CONF}"*)
+                    kh_msg "stopping udhcpd (${pid})" I
+                    kill "${pid}" 2>/dev/null || true
+                    killed_pid="${pid}"
+                    ;;
+            esac
+        fi
+    fi
+    # Fallback in case the pidfile is missing or an older instance is still running
+    for p in /proc/[0-9]* ; do
+        pid="${p#/proc/}"
+        [ "${pid}" = "${killed_pid}" ] && continue
+        [ -r "${p}/cmdline" ] || continue
+        c=$(tr '\0' ' ' < "${p}/cmdline" 2>/dev/null)
+        case "${c}" in
+            *"${DHCPD_CONF}"*)
+                kh_msg "stopping udhcpd (${pid})" I
+                kill "${pid}" 2>/dev/null || true
+                ;;
+        esac
+    done
+    rm -f "${DHCPD_PID}" "${DHCPD_CONF}" "${DHCPD_LEASES}"
+}
+
+start_dhcpd() {
+    [ "${USE_DHCP}" = "true" ] || return 0
+    if ! command -v busybox >/dev/null 2>&1 || ! busybox --list 2>/dev/null | grep -qx "udhcpd" ; then
+        kh_msg "busybox udhcpd unavailable; skipping DHCP server" I
+        return 0
+    fi
+
+    stop_dhcpd
+
+    local prefix="${KINDLE_IP%.*}"
+    local last="${KINDLE_IP##*.}"
+    local pool_start=200
+    local pool_end=210
+    case "${last}" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "${last}" -ge 199 ] && [ "${last}" -le 211 ] ; then
+                pool_start=10
+                pool_end=20
+            fi
+            ;;
+    esac
+
+    : > "${DHCPD_LEASES}"
+    cat > "${DHCPD_CONF}" <<EOF
+start           ${prefix}.${pool_start}
+end             ${prefix}.${pool_end}
+interface       usb0
+max_leases      11
+lease_file      ${DHCPD_LEASES}
+option subnet   255.255.255.0
+option lease    86400
+EOF
+
+    kh_msg "starting udhcpd on usb0 (${prefix}.${pool_start}-${pool_end})" I
+    # Run in foreground (&) and write our own pidfile because Kindle's BusyBox udhcpd
+    # doesn't create one; close stdio so callers (e.g. KOReader) don't hang on pipes.
+    busybox udhcpd -f -S "${DHCPD_CONF}" </dev/null >/dev/null 2>&1 &
+    echo "$!" > "${DHCPD_PID}"
+}
+
 usbnet_to_usbms() {
     kh_msg "switching from usbnet to usbms" I
 
@@ -207,6 +286,8 @@ usbnet_to_usbms() {
     if [ "${USE_WIFI}" = "false" ] && is_sshd_running ; then
         stop_sshd
     fi
+
+    stop_dhcpd
 
     kh_msg "bringing usb0 interface down" I q
     ifconfig usb0 down || true
@@ -287,10 +368,13 @@ usbms_to_usbnet() {
     if [ $? -ne 0 ] ; then
         kh_msg "failed to set usb0 ip, this is bad" E v
         sleep 5
-    elif is_sshd_running ; then
-        kh_msg "USBNet ON (${KINDLE_IP})" I v
     else
-        kh_msg "USBNet ON (${KINDLE_IP}; tap Toggle SSHD)" I v
+        start_dhcpd
+        if is_sshd_running ; then
+            kh_msg "USBNet ON (${KINDLE_IP})" I v
+        else
+            kh_msg "USBNet ON (${KINDLE_IP}; tap Toggle SSHD)" I v
+        fi
     fi
 }
 
@@ -299,6 +383,7 @@ toggle_usbnet() {
         if [ ! -e /sys/class/net/usb0 ] ; then
             # g_ether is stuck pending without usb0; unload it cleanly first
             kh_msg "g_ether loaded without usb0; resetting" W
+            stop_dhcpd
             resume_volumd_if_stopped
             lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 0 >/dev/null 2>&1 || true
             rmmod g_ether 2>/dev/null || true
