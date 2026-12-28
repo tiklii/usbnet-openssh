@@ -5,9 +5,8 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 ## Features
 
 - **OpenSSH + SFTP server** — static OpenSSH & OpenSSL (LTS) compiled with musl (pinned versions in [versions.env](versions.env)), key-only authentication
-- **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6)
-- **Independent controls** — toggle **USBNetwork**, **SSHD**, and **SSH over WiFi** separately
-- **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader (including no-framework mode and without KUAL), with live status, Dispatcher actions, and SSH port / USB IP dialogs
+- **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6); the main reason this project was made
+- **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader
 - **Built-in USB DHCP** — plug-and-play USB connections via stock BusyBox `udhcpd`, with manual static IP fallback
 - **SSH over WiFi** — automatically opens and closes the `wlan0` firewall (`iptables`) rule when SSHD starts/stops
 - **Drag-and-drop install** — single `usbnet-openssh-<version>.zip` extracting to `/mnt/base-us/` (default port **`2224`**); config, `authorized_keys`, and host keys persist across upgrades
@@ -40,6 +39,8 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 ```bash
 cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/etc/ssh && cat >> /mnt/base-us/usbnet/etc/ssh/authorized_keys'
 ```
+
+**Using alongside `kindle-usbnetlite`:** You can try `usbnet-openssh` without uninstalling `kindle-usbnetlite` — they use separate folders (`usbnet/` + `extensions/usbnet/` vs. `usbnetlite/` + `extensions/usbnetlite/`) and ports (`2224` vs. `22`). Just make sure `kindle-usbnetlite`'s USBNetwork is **OFF** (USBMS/MTP mode — including after a reboot if `usbnetlite` starts on boot) before turning USBNetwork on here, so both don't manage `usb0` at the same time. *(Note: legacy NiLuJe USBNetwork shares `usbnet/` and `extensions/usbnet/` paths, so it cannot be kept alongside this.)*
 
 **Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved. *(Note: `etc/ssh/sshd_config` **is** in the zip and will be overwritten.)*
 
