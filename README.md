@@ -92,6 +92,10 @@ sftp -P 2224 root@<kindle-wifi-ip>
 ```
 *(Kindle's firewall only filters `wlan0`, which starting/stopping SSHD opens/closes automatically. `usb0` is unfiltered.)*
 
+*Also works with SFTP clients on desktop or mobile (e.g. Android file managers):*
+
+<img src="docs/android-file-manager.png" width="300" alt="Browsing Kindle storage over WiFi SFTP in an Android file manager">
+
 ### Over USB cable
 Turn on **USBNetwork** and **SSHD** (from KUAL or KOReader), then plug the Kindle into your PC.
 
