@@ -35,7 +35,7 @@ cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/e
 Open **KUAL → USBNet (OpenSSH)**:
 
 - **`* Toggle SSHD`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
-- **`* Toggle USBNetwork`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP. Unplug before toggling *(exception: Oasis 2/3 must be plugged in when switching back to USBMS)*.
+- **`* Toggle USBNetwork`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP. Unplug before toggling *(exception: **Oasis 2/3** and **PW6** must be plugged into a PC when turning USBNetwork **off**; PW6 must still be **unplugged** when turning it **on** because `mtpgadget` holds the USB controller while plugged in)*.
 - **`* Toggle SSH over WiFi`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
 - **`- Status`** — prints USB mode, SSHD state, port, and WiFi setting
 - **`- Version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
@@ -88,7 +88,7 @@ sftp -P 2224 root@192.168.15.244
 - **`Permission denied (publickey)`:** Confirm the key in `authorized_keys` matches the private key your PC is sending (`ssh -i ~/.ssh/<key> -p 2224 root@<kindle-ip>`).
 - **`Connection refused`:** Run `- Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
 - **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
-- **Kindle reboots when turning USBNetwork off while unplugged:** Known intermittent kernel gadget quirk on some newer Kindles (e.g. Oasis 2/3, sometimes PW6). Switching back while plugged in avoids it.
+- **Kindle reboots when turning USBNetwork off after unplugging:** On **PW6** (actually tested) (and Oasis 2/3), calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot (confirmed on PW6 model `33X`). The script guards against this for Oasis 2/3 and all known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`) by requiring the cable to be plugged into a PC when turning USBNetwork off (detected via `/sys/class/udc/*/state` = `configured` on PW6, since `SYS_CONNECTED` does not exist there). *(Other newer MTP Kindles may share this quirk — check your code with `cut -c4-6 /proc/usid` or chars 4–6 of Settings → Device Info → Serial Number.)*
 - **Logs:** Actions triggered from KOReader log to `/tmp/usbnet-openssh.log` (in RAM, capped at 100 KB, cleared on reboot). All actions also log to `/var/log/messages` (`grep -i usbnet /var/log/messages | tail -n 30`).
 
 ## 6. What happens on reboot?
@@ -138,3 +138,7 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 - **`--with-sandbox=no`**: `rlimit` fails OpenSSH's cross-compile `select()` check, and older Kindle kernels may lack seccomp.
 - **`LDFLAGS="-static" --without-pie`**: Standalone musl binaries with no glibc dependency.
 - **`StrictModes no`** (`sshd_config`): Required because `/mnt/base-us` is FAT32.
+
+## TODO
+
+- Check whether other newer MTP Kindles (e.g. Colorsoft, Basic 5 / KT6, Scribe 2/3) share PW6's `volumd useUsbForNetwork 0` reboot bug after unplugging. If confirmed, consider switching the guard from the PW6 model-code list to a capability check (`[ -d /sys/kernel/config/usb_gadget/mtpgadget ]`) so it covers them automatically without affecting older USBMS Kindles.

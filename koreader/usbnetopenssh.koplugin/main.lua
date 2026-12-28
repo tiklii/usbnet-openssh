@@ -32,6 +32,12 @@ local KOA3_MODELS = {
     ["0WN"] = true, ["0WM"] = true, ["0WL"] = true,
 }
 
+local PW6_MODELS = {
+    ["33W"] = true, ["33X"] = true, ["346"] = true, ["349"] = true,
+    ["3H3"] = true, ["3H5"] = true, ["3H8"] = true, ["3HA"] = true,
+    ["3J5"] = true, ["3JS"] = true,
+}
+
 local function readFile(path)
     local f = io.open(path, "r")
     if not f then return nil end
@@ -47,8 +53,21 @@ local function isOasis2Or3()
     return KOA2_MODELS[model] or KOA3_MODELS[model] or false
 end
 
+local function needsPluggedForUsbms()
+    local usid = readFile("/proc/usid")
+    if not usid or #usid < 6 then return false end
+    local model = usid:sub(4, 6)
+    return KOA2_MODELS[model] or KOA3_MODELS[model] or PW6_MODELS[model] or false
+end
+
 local function isPluggedIn()
-    local p = io.popen('LD_LIBRARY_PATH="" LD_PRELOAD="" sh -c \'cat $(kdb get system/driver/usb/SYS_CONNECTED)\' 2>/dev/null')
+    local cmd = 'LD_LIBRARY_PATH="" LD_PRELOAD="" sh -c \''
+        .. 'p=$(kdb get system/driver/usb/SYS_CONNECTED 2>/dev/null); '
+        .. 'if [ -n "$p" ] && [ -f "$p" ]; then [ "$(cat "$p" 2>/dev/null)" = "1" ] && echo 1; exit 0; fi; '
+        .. 'for s in /sys/class/udc/*/state; do '
+        .. '[ -f "$s" ] && [ "$(cat "$s" 2>/dev/null)" = "configured" ] && echo 1 && exit 0; '
+        .. 'done\' 2>/dev/null'
+    local p = io.popen(cmd)
     if not p then return false end
     local out = p:read("*a") or ""
     p:close()
@@ -246,14 +265,21 @@ end
 
 function USBNetOpenSSH:toggleUsbnet(touchmenu_instance)
     local was_on = isUsbnetOn()
-    if isOasis2Or3() then
-        if was_on and not isPluggedIn() then
-            notify(_("Plug your Kindle in to safely switch back to USBMS."), 4, "notice-warning")
+    if was_on then
+        if needsPluggedForUsbms() then
+            if not isPluggedIn() then
+                notify(_("Plug your Kindle into a PC to safely turn off USBNetwork."), 4, "notice-warning")
+                return
+            end
+        elseif isPluggedIn() then
+            notify(_("Unplug your Kindle before turning off USBNetwork."), 4, "notice-warning")
             return
         end
-    elseif isPluggedIn() then
-        notify(_("Unplug your Kindle before toggling USBNetwork."), 4, "notice-warning")
-        return
+    else
+        if not isOasis2Or3() and isPluggedIn() then
+            notify(_("Unplug your Kindle before turning on USBNetwork."), 4, "notice-warning")
+            return
+        end
     end
 
     runScript("usbnet-toggle")

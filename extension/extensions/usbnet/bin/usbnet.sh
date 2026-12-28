@@ -19,28 +19,6 @@ if [ "$(id -u)" -ne 0 ] ; then
 	exit 1
 fi
 
-check_is_plugged_in()
-{
-	[ "${IS_KOA2}" = "true" ] || [ "${IS_KOA3}" = "true" ] && return 1
-
-	is_plugged_in="false"
-	if [ -d "/etc/kdb" ] ; then
-		if [ "$(cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null)" = "1" ] ; then
-			is_plugged_in="true"
-		fi
-	else
-		if [ "$(cat /sys/devices/platform/charger/charging 2>/dev/null)" = "1" ] ; then
-			is_plugged_in="true"
-		fi
-	fi
-
-	if [ "${is_plugged_in}" = "true" ] ; then
-		kh_msg "unplug your kindle before toggling usbnet" W v "unplug kindle first"
-		return 0
-	fi
-	return 1
-}
-
 edit_hack_config()
 {
 	cfg="${USBNET_IFCONFIG}"
@@ -65,8 +43,18 @@ toggle_sshd()
 
 toggle_usbnet()
 {
-	if check_is_plugged_in ; then
-		return 1
+	if [ -e /sys/class/net/usb0 ] ; then
+		# Turning OFF: KOA2/KOA3/PW6 must be plugged in; other models must be unplugged
+		if [ "${NEEDS_PLUGGED_FOR_USBMS}" != "true" ] && is_usb_connected ; then
+			kh_msg "unplug your kindle before turning off usbnet" W v "unplug kindle first"
+			return 1
+		fi
+	else
+		# Turning ON: non-KOA2/KOA3 models (including PW6) must be unplugged
+		if [ "${IS_KOA2}" != "true" ] && [ "${IS_KOA3}" != "true" ] && is_usb_connected ; then
+			kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
+			return 1
+		fi
 	fi
 	kh_msg "Toggle USBNetwork" I a
 	sh "${USBNET_BINDIR}/usbnetwork" usbnet-toggle

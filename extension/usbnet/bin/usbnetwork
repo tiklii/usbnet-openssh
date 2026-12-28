@@ -196,11 +196,9 @@ restore_volumd_state() {
 usbnet_to_usbms() {
     kh_msg "switching from usbnet to usbms" I
 
-    if [ "${IS_KOA2}" = "true" ] || [ "${IS_KOA3}" = "true" ] ; then
-        if [ "$(cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null)" != "1" ] ; then
-            kh_msg "will *only* switch to usbms while plugged in, plug your kindle back in" W v "must be plugged in to safely do that"
-            exit 0
-        fi
+    if [ "${NEEDS_PLUGGED_FOR_USBMS}" = "true" ] && ! is_usb_connected ; then
+        kh_msg "must be plugged into a PC to safely turn off USBNet" W v "plug into PC to turn off"
+        exit 0
     fi
 
     resume_volumd_if_stopped
@@ -230,7 +228,7 @@ usbnet_to_usbms() {
         wait_iter=$((wait_iter + 1))
         if [ ${wait_iter} -gt ${max_volumd_wait} ] ; then
             kh_msg "failed to disable usbnet" E v
-            if [ "$(cat $(kdb get system/driver/usb/SYS_CONNECTED) 2>/dev/null)" = "1" ] ; then
+            if is_usb_connected ; then
                 kh_msg "try to unplug the device" W v
             else
                 kh_msg "try to plug & unplug the device" W v

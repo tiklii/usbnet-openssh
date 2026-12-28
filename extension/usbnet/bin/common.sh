@@ -15,17 +15,46 @@ SSH_CONFIG="${USBNET_BASEDIR}/etc/ssh/sshd_config"
 SSH_PID="${USBNET_BASEDIR}/run/sshd.pid"
 SSH_DAEMON_OPTS="-f ${SSH_CONFIG} -o PidFile=${SSH_PID}"
 
-# Detect Oasis 2 & 3 (require staying plugged in when switching USBNet -> USBMS)
+# Detect Oasis 2/3 and Paperwhite 6 (require being plugged in when switching USBNet -> USBMS/MTP)
 IS_KOA2="false"
 IS_KOA3="false"
+IS_PW6="false"
+NEEDS_PLUGGED_FOR_USBMS="false"
 case "$(cut -c4-6 /proc/usid 2>/dev/null)" in
     0LM|0LN|0LP|0LQ|0P1|0P2|0P6|0P7|0P8|0S1|0S2|0S3|0S4|0S7|0SA)
         IS_KOA2="true"
+        NEEDS_PLUGGED_FOR_USBMS="true"
         ;;
     11L|0WQ|0WP|0WN|0WM|0WL)
         IS_KOA3="true"
+        NEEDS_PLUGGED_FOR_USBMS="true"
+        ;;
+    33W|33X|346|349|3H3|3H5|3H8|3HA|3J5|3JS)
+        IS_PW6="true"
+        NEEDS_PLUGGED_FOR_USBMS="true"
         ;;
 esac
+
+# Returns 0 if connected to a USB host, 1 otherwise.
+is_usb_connected() {
+    if [ -d "/etc/kdb" ] ; then
+        local sys_conn
+        sys_conn=$(kdb get system/driver/usb/SYS_CONNECTED 2>/dev/null)
+        if [ -n "${sys_conn}" ] && [ -f "${sys_conn}" ] ; then
+            [ "$(cat "${sys_conn}" 2>/dev/null)" = "1" ]
+            return $?
+        fi
+    fi
+
+    # Modern kernels (e.g. PW6 / mtu3) lack .../connected and expose /sys/class/udc/*/state
+    local s
+    for s in /sys/class/udc/*/state ; do
+        [ -f "${s}" ] || continue
+        [ "$(cat "${s}" 2>/dev/null)" = "configured" ] && return 0
+    done
+
+    [ "$(cat /sys/devices/platform/charger/charging 2>/dev/null)" = "1" ]
+}
 
 # Prefer FBInk if installed somewhere standard; fall back to built-in eips
 FBINK_BIN=""
