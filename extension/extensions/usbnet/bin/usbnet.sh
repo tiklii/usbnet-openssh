@@ -58,21 +58,37 @@ usbnet_status()
 {
 	local wifi_state="ON"
 	local port="2224"
+	local cfg_ip="192.168.15.244"
 	if [ -f "${USBNET_IFCONFIG}" ] ; then
 		. "${USBNET_IFCONFIG}"
 		if [ "${USE_WIFI}" = "false" ] ; then
 			wifi_state="OFF"
 		fi
 		[ -n "${PORT}" ] && port="${PORT}"
+		[ -n "${KINDLE_IP}" ] && cfg_ip="${KINDLE_IP}"
 	fi
-
-	local usb_state="USBMS/MTP"
-	[ -e /sys/class/net/usb0 ] && usb_state="USBNet ON"
 
 	local sshd_state="DOWN"
 	is_sshd_running && sshd_state="UP"
 
-	kh_msg "${usb_state}, SSHD ${sshd_state} (port ${port}, WiFi ${wifi_state})" I v
+	if [ -e /sys/class/net/usb0 ] ; then
+		local usb_ip
+		usb_ip=$(ifconfig usb0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+		local ip_line="       USB IP: ${usb_ip:-none}"
+		if [ -n "${usb_ip}" ] && [ "${usb_ip}" != "${cfg_ip}" ] ; then
+			ip_line="${ip_line} (config: ${cfg_ip})"
+		fi
+		kh_msg_lines \
+			"       USBNet: ON" \
+			"${ip_line}" \
+			"         SSHD: ${sshd_state} (port ${port})" \
+			"SSH over WiFi: ${wifi_state}"
+	else
+		kh_msg_lines \
+			"       USBNet: OFF (USBMS/MTP)" \
+			"         SSHD: ${sshd_state} (port ${port})" \
+			"SSH over WiFi: ${wifi_state}"
+	fi
 }
 
 toggle_wifi()

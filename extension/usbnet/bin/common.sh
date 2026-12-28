@@ -104,3 +104,42 @@ kh_msg() {
         fi
     fi
 }
+
+# Display multiple lines on screen with an empty row between each line for readability.
+# Also logs each line via f_log.
+kh_msg_lines() {
+    local count="$#"
+    [ "${count}" -eq 0 ] && return 0
+
+    local line
+    for line in "$@" ; do
+        if command -v f_log >/dev/null 2>&1 ; then
+            f_log I "${KH_HACKNAME:-usbnet}" kh_msg "" "${line}"
+        else
+            echo "[I] ${line}" >&2
+        fi
+    done
+
+    [ "${USBNET_QUIET_SCREEN:-0}" = "1" ] && return 0
+
+    if [ -n "${FBINK_BIN}" ] ; then
+        # Place lines bottom-up starting at row -5 with 2-row step (1 blank row between lines).
+        # Clear full width using -pmL (col=0, MAXCOLS), then print left-aligned at -x 4 (no -m/-p).
+        local row=$(( -5 - (count - 1) * 2 ))
+        local clear_row=$(( row - 1 ))
+        while [ "${clear_row}" -le -4 ] ; do
+            "${FBINK_BIN}" -qpmL -y "${clear_row}" " " >/dev/null 2>&1
+            clear_row=$(( clear_row + 1 ))
+        done
+        for line in "$@" ; do
+            "${FBINK_BIN}" -q -x 4 -y "${row}" "${line}" >/dev/null 2>&1
+            row=$(( row + 2 ))
+        done
+    elif command -v eips >/dev/null 2>&1 ; then
+        local row=$(( 35 - (count - 1) * 2 ))
+        for line in "$@" ; do
+            eips 2 "${row}" "${line}" >/dev/null 2>&1
+            row=$(( row + 2 ))
+        done
+    fi
+}

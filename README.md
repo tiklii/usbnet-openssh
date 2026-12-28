@@ -34,14 +34,14 @@ cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/e
 
 Open **KUAL → USBNet (OpenSSH)**:
 
-- **`* Toggle SSHD`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
-- **`* Toggle USBNetwork`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP.
+- **`Show current version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
+- **`* Toggle USBNetwork *`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP.
   - **PW6:** must be **unplugged** to turn ON (`mtpgadget` holds the USB controller while plugged in) and **plugged into a PC** to turn OFF (avoids a kernel/driver reboot).
   - **Oasis 2/3:** must be **plugged into a PC** to turn OFF (same guard as `kindle-usbnetlite`).
   - **Other untested models:** no forced guard (on older USBMS Kindles, unplugging before toggling is generally safer; newer MTP Kindles may behave like PW6).
-- **`* Toggle SSH over WiFi`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
-- **`- Status`** — prints USB mode, SSHD state, port, and WiFi setting
-- **`- Version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
+- **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
+- **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
+- **`Status`** — prints USB mode, live USB IP (when on), SSHD state, port, and WiFi setting
 
 > **USBMS vs. MTP note:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted while plugged into a PC, so `Toggle SSHD` over WiFi works alongside MTP. On older **USBMS** Kindles, plugging into a PC unmounts `/mnt/base-us` while exported — running `sshd` from `/mnt/base-us` is fine while unplugged, but new SSH logins fail while the PC owns the storage (switch to USBNet first if you need USB access).
 
