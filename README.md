@@ -2,10 +2,16 @@
 
 Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loosely based on [kindle-usbnetlite](https://github.com/notmarek/kindle-usbnetlite).
 
-- Static **OpenSSL (LTS)** + static **OpenSSH** (musl, server-only; pinned versions in [versions.env](versions.env))
-- Single drag-and-drop **`usbnet-openssh-<version>.zip`**
-- Lives at `/mnt/base-us/usbnet` on port **`2224`**
-- Independent **SSHD** and **USBNetwork** toggles in KUAL and KOReader
+## Features
+
+- **OpenSSH + SFTP server** — static OpenSSH & OpenSSL (LTS) compiled with musl (pinned versions in [versions.env](versions.env)), key-only authentication
+- **Independent controls** — toggle **USBNetwork**, **SSHD**, and **SSH over WiFi** separately
+- **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader (including no-framework mode and without KUAL), with live status, Dispatcher actions, and SSH port / USB IP dialogs
+- **Built-in USB DHCP** — uses stock BusyBox `udhcpd` on `usb0` (no gateway/DNS, so your PC's internet stays untouched), with manual static IP fallback
+- **SSH over WiFi** — automatically opens and closes the `wlan0` firewall (`iptables`) rule when SSHD starts/stops
+- **Drag-and-drop install** — single `usbnet-openssh-<version>.zip` extracting to `/mnt/base-us/` (default port **`2224`**); config, `authorized_keys`, and host keys persist across upgrades
+- **Userstore-only (`1.x`)** — no Upstart or `/` changes, so rebooting cleanly returns to normal USBMS/MTP mode
+- **Reproducible build** — single `./build.sh` with pinned SHA-256 checksums and [shell.nix](shell.nix) for NixOS
 
 ## Compatibility
 
