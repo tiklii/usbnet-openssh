@@ -40,13 +40,15 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/etc/ssh && cat >> /mnt/base-us/usbnet/etc/ssh/authorized_keys'
 ```
 
-**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved.
+**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved. *(Note: `etc/ssh/sshd_config` **is** in the zip and will be overwritten.)*
 
 **Uninstall:** Delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
 
 ## 2. KUAL menu
 
 Open **KUAL → USBNet (OpenSSH)**:
+
+<img src="docs/kual-menu.png" width="320" alt="KUAL menu showing USBNet (OpenSSH) options and Status output">
 
 - **`Show current version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
 - **`* Toggle USBNetwork *`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP.
@@ -77,6 +79,8 @@ Created from `config.default` on first run (preserved across upgrades):
 Useful if you run KOReader in no-framework mode and don't want to exit to KUAL.
 
 Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (live checkmarks for `OpenSSH server`, `USBNetwork`, and `SSH over WiFi`, plus `Status`, `SSH public key path`, `Version`, and gesture actions via Dispatcher). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
+
+<img src="docs/koreader-menu.png" width="320" alt="KOReader USBNet (OpenSSH) menu">
 
 ## 4. Connect
 
