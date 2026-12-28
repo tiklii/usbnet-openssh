@@ -1,11 +1,20 @@
 # usbnet-openssh
 
-Minimal OpenSSH-based USBNet setup for Kindle — no Dropbear, no source patches, no `.bin` packaging, no Upstart/boot changes, key-only auth.
+Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loosely based on [kindle-usbnetlite](https://github.com/notmarek/kindle-usbnetlite).
 
 - Static **OpenSSL 3.5.10 (LTS)** + static **OpenSSH 10.6p2** (musl, server-only)
 - Single drag-and-drop **`out/usbnet-openssh-<version>.zip`**
-- Lives at `/mnt/base-us/usbnet` (bypasses `/mnt/us` FUSE overlay) on port **`2224`**
-- Independent **SSHD** and **USBNetwork** toggles in KUAL
+- Lives at `/mnt/base-us/usbnet` on port **`2224`**
+- Independent **SSHD** and **USBNetwork** toggles in KUAL and KOReader
+
+## Compatibility
+
+> **Only tested on:** **Kindle Paperwhite 6 (PW6, `33X`)** running firmware **`5.17.1.0.4`** (`hf` / `kindlehf`).
+
+- **May work on (untested):** Other **ARMv7 Kindles**, including both **`hf`** and **`sf`** (`kindlesf`) firmware (e.g. K5/Touch, PW1–PW5, KT2–KT6, Voyage, Oasis 1–3, Scribe, Colorsoft). The OpenSSH/OpenSSL binaries are statically linked with musl, so they don't depend on the OS userspace float ABI — only on the CPU having VFP hardware.
+- **Not supported by this build:** Pre-ARMv7 Kindles (K2, K3, K4, DX), which would require a separate soft-float (`armv5-eabi--musl`) build.
+- **USBNet toggling caveat:** Plug/unplug behavior differs between older USBMS and newer MTP Kindles (see [KUAL menu](#2-kual-menu) and [Troubleshooting](#5-troubleshooting)).
+- **No boot integration in `1.x`:** Current `1.x` versions do not install anything into Upstart or `/`, so there is minimal chance of boot-looping or bricking your device (boot integration may be added in `2.x`).
 
 ## 1. Install
 
@@ -14,11 +23,11 @@ Minimal OpenSSH-based USBNet setup for Kindle — no Dropbear, no source patches
    - `usbnet/`
    - `extensions/usbnet/` *(KUAL extension)*
    - `koreader/plugins/usbnetopenssh.koplugin/` *(KOReader plugin — harmless if you don't use KOReader)*
-3. Create `usbnet/etc/ssh/authorized_keys` and paste your SSH public key into it (one key per line; Windows `\r` line endings are stripped automatically).
+3. Create `usbnet/etc/ssh/authorized_keys` and paste your SSH public key into it (one key per line).
    - *Password login is disabled — keys only.*
    - *If skipped or empty, first run creates a placeholder `authorized_keys` and refuses to start SSHD until you add a key.*
 4. Eject and unplug your Kindle.
-5. Open **KUAL → USBNet (OpenSSH) → `* Toggle SSHD`**.
+5. Open **KUAL → USBNet (OpenSSH) → `* Toggle SSHD *`**.
    - First run automatically creates `/var/empty`, `usbnet/run/`, copies `config.default` → `config`, creates `authorized_keys` if missing, and generates an ed25519 host key.
 
 *Already have another SSH session to the Kindle? Append your key directly from your PC:*
@@ -37,7 +46,7 @@ Open **KUAL → USBNet (OpenSSH)**:
 - **`Show current version`** — prints `/mnt/base-us/usbnet/etc/VERSION`
 - **`* Toggle USBNetwork *`** — switches USB gadget between USBNet (`usb0`) and USBMS/MTP.
   - **PW6:** must be **unplugged** to turn ON (`mtpgadget` holds the USB controller while plugged in) and **plugged into a PC** to turn OFF (avoids a kernel/driver reboot).
-  - **Oasis 2/3:** must be **plugged into a PC** to turn OFF (same guard as `kindle-usbnetlite`).
+  - **Oasis 2/3:** must be **plugged into a PC** to turn OFF (avoids a known kernel/driver reboot).
   - **Other untested models:** no forced guard (on older USBMS Kindles, unplugging before toggling is generally safer; newer MTP Kindles may behave like PW6).
 - **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
 - **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
@@ -65,9 +74,14 @@ sftp -P 2224 root@<kindle-wifi-ip>
 ### Over USB cable
 Turn on **Toggle USBNetwork** and **Toggle SSHD**. The Kindle has **no DHCP server** on `usb0`, so set the PC's new USB Ethernet / RNDIS interface to a static IP in `192.168.15.x` (no gateway, no DNS):
 
+- **Linux — find the new interface name first** (after plugging in, look for a newly added `usb0`, `enp...`, or `enx...` entry):
+  ```bash
+  ip link
+  # or with NetworkManager: nmcli device status
+  ```
+  Replace `<iface>` below with that interface name (e.g. `enp0s20f0u2` or `usb0`).
 - **Linux (temporary):**
   ```bash
-  ip link   # find the new interface (e.g. enp0s20f0u2 or usb0)
   sudo ip addr add 192.168.15.201/24 dev <iface>
   sudo ip link set <iface> up
   ```
@@ -76,6 +90,7 @@ Turn on **Toggle USBNetwork** and **Toggle SSHD**. The Kindle has **no DHCP serv
   nmcli connection add type ethernet ifname <iface> con-name kindle-usb \
       ipv4.method manual ipv4.addresses 192.168.15.201/24 ipv4.never-default yes
   ```
+  *(`ifname` is NetworkManager's flag for that interface name.)*
 - **Windows / macOS:** IPv4 Manual, IP `192.168.15.201`, Netmask `255.255.255.0`, Gateway/DNS blank.
 
 ```bash
@@ -83,20 +98,22 @@ ssh -p 2224 root@192.168.15.244
 sftp -P 2224 root@192.168.15.244
 ```
 
-> **Multiple Kindles:** Set a different `KINDLE_IP` subnet in each Kindle's `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`).
+> **Multiple Kindles:**
+> - **One at a time:** You can leave both at `192.168.15.244`, or change just the last octet (e.g. `.244` / `.245`) to avoid SSH `known_hosts` clashes.
+> - **Plugged in simultaneously:** Give each Kindle a different `/24` subnet in `usbnet/etc/config` and a matching PC-side IP (e.g. `192.168.15.244` ↔ PC `192.168.15.201/24`, `192.168.16.244` ↔ PC `192.168.16.201/24`), so both USB links don't conflict on the same `192.168.15.0/24` route.
 
 ## 5. Troubleshooting
 
-- **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and tap `* Toggle SSHD` again.
+- **`No SSH key in authorized_keys`:** Add at least one non-comment line (your `.pub` key) to `/mnt/base-us/usbnet/etc/ssh/authorized_keys` and tap `* Toggle SSHD *` again.
 - **`Permission denied (publickey)`:** Confirm the key in `authorized_keys` matches the private key your PC is sending (`ssh -i ~/.ssh/<key> -p 2224 root@<kindle-ip>`).
-- **`Connection refused`:** Run `- Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
+- **`Connection refused`:** Run `Status` in KUAL to verify `SSHD UP`. Turning on USBNetwork alone does not start SSHD.
 - **`Turn on USBNet or SSH over WiFi first`:** `USE_WIFI="false"` binds `sshd` strictly to `KINDLE_IP` (`usb0`), so USBNetwork must be on first.
 - **Kindle reboots when turning USBNetwork off after unplugging:** Confirmed on **PW6** (`33X`) and known on **Oasis 2/3** — calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot. Guards are enforced for Oasis 2/3 and all known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`). Other models are currently unguarded — if yours reboots when turning USBNetwork off unplugged, plug it into a PC before turning off. *(Check your code with `cut -c4-6 /proc/usid` or chars 4–6 of Settings → Device Info → Serial Number.)*
 - **Logs:** Actions triggered from KOReader log to `/tmp/usbnet-openssh.log` (in RAM, capped at 100 KB, cleared on reboot). All actions also log to `/var/log/messages` (`grep -i usbnet /var/log/messages | tail -n 30`).
 
 ## 6. What happens on reboot?
 
-Nothing is installed in `/` or Upstart:
+Nothing is installed in `/` or Upstart in `1.x` (boot integration may be added in `2.x`):
 - Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
 - `/var/empty` (tmpfs) disappears and is recreated automatically on the next `Toggle SSHD`.
 - All files under `usbnet/` and `extensions/usbnet/` persist; any stale `run/sshd.pid` is cleaned up automatically.
@@ -144,4 +161,5 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 
 ## TODO
 
+- Verify compatibility on other Kindle models and firmwares (both ARMv7 `hf` and `sf` / `kindlesf`), and consider adding a separate soft-float (`armv5-eabi--musl`) build for pre-ARMv7 Kindles (K2, K3, K4, DX).
 - Test USBNet ON/OFF plugged vs. unplugged behavior on other Kindles (both older USBMS models like PW4/PW5/Basic and newer MTP models like Colorsoft, Basic 5 / KT6, Scribe 2/3). Decide whether to restore the unplug guard on older USBMS models and/or switch the PW6 `useUsbForNetwork 0` guard to a capability check (`[ -d /sys/kernel/config/usb_gadget/mtpgadget ]`).
