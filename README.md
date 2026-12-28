@@ -8,10 +8,10 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 - **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6)
 - **Independent controls** — toggle **USBNetwork**, **SSHD**, and **SSH over WiFi** separately
 - **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader (including no-framework mode and without KUAL), with live status, Dispatcher actions, and SSH port / USB IP dialogs
-- **Built-in USB DHCP** — uses stock BusyBox `udhcpd` on `usb0` (no gateway/DNS, so your PC's internet stays untouched), with manual static IP fallback
+- **Built-in USB DHCP** — plug-and-play USB connections via stock BusyBox `udhcpd`, with manual static IP fallback
 - **SSH over WiFi** — automatically opens and closes the `wlan0` firewall (`iptables`) rule when SSHD starts/stops
 - **Drag-and-drop install** — single `usbnet-openssh-<version>.zip` extracting to `/mnt/base-us/` (default port **`2224`**); config, `authorized_keys`, and host keys persist across upgrades
-- **Userstore-only (`1.x`)** — no Upstart or `/` changes, so rebooting cleanly returns to normal USBMS/MTP mode
+- **Userstore-only (`1.x`)** — no Upstart or `/` modifications, which minimizes the risk of boot-looping or bricking (rebooting returns to normal USBMS/MTP mode). As a trade-off, SSH doesn't start on boot, so `1.x` cannot be used to recover from a boot loop *(optional boot integration may be added in `2.x`)*.
 - **Reproducible build** — single `./build.sh` with pinned SHA-256 checksums and [shell.nix](shell.nix) for NixOS
 
 ## Compatibility
