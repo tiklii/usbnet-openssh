@@ -169,7 +169,8 @@ VOLUMD_WAS_STOPPED=""
 resume_volumd_if_stopped() {
     local p c s pid
     for p in /proc/[0-9]* ; do
-        c=$(tr '\0' ' ' < "${p}/cmdline" 2>/dev/null)
+        [ -r "${p}/cmdline" ] || continue
+        c=$( { tr '\0' ' ' < "${p}/cmdline"; } 2>/dev/null ) || continue
         case "${c}" in
             volumd*|*/volumd*)
                 s=$(awk '{print $3}' "${p}/stat" 2>/dev/null)
@@ -277,7 +278,7 @@ usbnet_to_usbms() {
 
     if [ "${NEEDS_PLUGGED_FOR_USBMS}" = "true" ] && ! is_usb_connected ; then
         kh_msg "must be plugged into a PC to safely turn off USBNet" W v "plug into PC to turn off"
-        exit 0
+        exit 10
     fi
 
     resume_volumd_if_stopped
@@ -333,7 +334,7 @@ usbms_to_usbnet() {
 
     if [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
         kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
-        return 1
+        exit 11
     fi
 
     resume_volumd_if_stopped
@@ -416,7 +417,7 @@ case "${1:-usbnet-toggle}" in
             kh_msg "USBNet is already ON (${KINDLE_IP})" I
         elif [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
             kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
-            exit 1
+            exit 11
         else
             toggle_usbnet
         fi

@@ -27,7 +27,7 @@ fi
 
 cp -f "${SRC}" "${DEST}" || exit 1
 chmod 644 "${DEST}" || exit 1
-rm -f "${BASE}/NO_BOOT"
+rm -f "${BASE}/DISABLE_AUTOSTART_USBNET"
 
 echo "Start on boot ENABLED (${DEST})"
 exit 0

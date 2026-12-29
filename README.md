@@ -188,7 +188,7 @@ By default, extracting the zip installs nothing into `/` or Upstart:
 - Installs one standalone Upstart job at `/etc/upstart/usbnet-openssh.conf` (`start on started volumd`; **no** edits to stock Amazon files and **no** `post-stop` switching back to USBMS).
 - When `USE_WIFI="true"`, starts `sshd` **first** (so WiFi starts working as soon as `wifid` connects) and then brings up `usb0` + `udhcpd`. When `USE_WIFI="false"`, brings up `usb0` first so `sshd` can bind to `KINDLE_IP`.
 - Logs to `/tmp/usbnet-boot.log` (in RAM, cleared on reboot).
-- **Safety:** Always exits `0` without blocking boot, never mounts `/` read-write during boot, and becomes a silent no-op if `usbnet/bin/usbnetwork` is missing or if `/mnt/base-us/usbnet/NO_BOOT` exists (kill-switch you can create from a PC over USBMS/MTP without SSH).
+- **Safety:** Always exits `0` without blocking boot, never mounts `/` read-write during boot, and becomes a silent no-op if `usbnet/bin/usbnetwork` is missing or if `/mnt/base-us/usbnet/DISABLE_AUTOSTART_USBNET` exists (kill-switch you can create from a PC over USBMS/MTP without SSH).
 - **OTA firmware updates:** Updates replace `/` and remove `/etc/upstart/usbnet-openssh.conf` (while `usbnet/` persists) — simply re-enable **Start on boot** after updating.
 
 ## 7. Build from source
@@ -234,7 +234,7 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 
 ## TODO
 
-- Verify **Start on boot** behavior across Kindle models (including rebooting PW6 while plugged in via USB).
+- Verify **Start on boot** behavior across other Kindle models (tested on PW6 `33X` — works on both unplugged and plugged-in reboots).
 - Consider optional recovery-only boot mode (`> 3` fast reboots) or paused boot recovery in a later release.
 - Verify compatibility on other Kindle models and firmwares (both ARMv7 `hf` and `sf` / `kindlesf`), and consider adding a separate soft-float (`armv5-eabi--musl`) build for pre-ARMv7 Kindles (K2, K3, K4, DX).
 - Test USBNet ON/OFF plugged vs. unplugged behavior on other Kindles (both older USBMS models like PW4/PW5/Basic and newer MTP models like Colorsoft, Basic 5 / KT6, Scribe 2/3). Decide whether to restore the unplug guard on older USBMS models and/or switch the PW6 `useUsbForNetwork 0` guard to a capability check (`[ -d /sys/kernel/config/usb_gadget/mtpgadget ]`).

@@ -24,57 +24,12 @@ local BOOT_CONF = "/etc/upstart/usbnet-openssh.conf"
 local ENABLE_BOOT_SCRIPT = BASEDIR .. "/boot/enable-boot.sh"
 local DISABLE_BOOT_SCRIPT = BASEDIR .. "/boot/disable-boot.sh"
 
-local KOA2_MODELS = {
-    ["0LM"] = true, ["0LN"] = true, ["0LP"] = true, ["0LQ"] = true,
-    ["0P1"] = true, ["0P2"] = true, ["0P6"] = true, ["0P7"] = true,
-    ["0P8"] = true, ["0S1"] = true, ["0S2"] = true, ["0S3"] = true,
-    ["0S4"] = true, ["0S7"] = true, ["0SA"] = true,
-}
-
-local KOA3_MODELS = {
-    ["11L"] = true, ["0WQ"] = true, ["0WP"] = true,
-    ["0WN"] = true, ["0WM"] = true, ["0WL"] = true,
-}
-
-local PW6_MODELS = {
-    ["33W"] = true, ["33X"] = true, ["346"] = true, ["349"] = true,
-    ["3H3"] = true, ["3H5"] = true, ["3H8"] = true, ["3HA"] = true,
-    ["3J5"] = true, ["3JS"] = true,
-}
-
 local function readFile(path)
     local f = io.open(path, "r")
     if not f then return nil end
     local content = f:read("*a")
     f:close()
     return content
-end
-
-local function isPW6()
-    local usid = readFile("/proc/usid")
-    if not usid or #usid < 6 then return false end
-    return PW6_MODELS[usid:sub(4, 6)] or false
-end
-
-local function needsPluggedForUsbms()
-    local usid = readFile("/proc/usid")
-    if not usid or #usid < 6 then return false end
-    local model = usid:sub(4, 6)
-    return KOA2_MODELS[model] or KOA3_MODELS[model] or PW6_MODELS[model] or false
-end
-
-local function isPluggedIn()
-    local cmd = 'LD_LIBRARY_PATH="" LD_PRELOAD="" sh -c \''
-        .. 'p=$(kdb get system/driver/usb/SYS_CONNECTED 2>/dev/null); '
-        .. 'if [ -n "$p" ] && [ -f "$p" ]; then [ "$(cat "$p" 2>/dev/null)" = "1" ] && echo 1; exit 0; fi; '
-        .. 'for s in /sys/class/udc/*/state; do '
-        .. '[ -f "$s" ] && [ "$(cat "$s" 2>/dev/null)" = "configured" ] && echo 1 && exit 0; '
-        .. 'done\' 2>/dev/null'
-    local p = io.popen(cmd)
-    if not p then return false end
-    local out = p:read("*a") or ""
-    p:close()
-    return out:match("^%s*1%s*$") ~= nil
 end
 
 local function isSshdRunning()
@@ -177,13 +132,16 @@ local function runCommand(script_path, arg)
     local label = arg or script_path
     local cmd = 'if [ -f ' .. log .. ' ] && [ "$(wc -c < ' .. log .. ')" -gt 102400 ]; then '
         .. 'tail -c 51200 ' .. log .. ' > ' .. log .. '.tmp && mv ' .. log .. '.tmp ' .. log .. '; fi; '
-        .. 'exec >>' .. log .. ' 2>&1; '
-        .. 'echo "=== $(date) | arg=' .. label .. ' ==="; '
+        .. 'echo "=== $(date) | arg=' .. label .. ' ===" >>' .. log .. '; '
         .. 'USBNET_QUIET_SCREEN=1 LD_LIBRARY_PATH="" LD_PRELOAD="" '
         .. 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" '
-        .. 'sh ' .. script_path .. suffix .. '; '
-        .. 'rc=$?; echo "=== exit=$rc ==="; exit $rc'
-    return os.execute("sh -c '" .. cmd:gsub("'", "'\\''") .. "'")
+        .. 'sh ' .. script_path .. suffix .. ' >>' .. log .. ' 2>&1; '
+        .. 'rc=$?; echo "=== exit=$rc ===" >>' .. log .. '; echo "$rc"'
+    local p = io.popen("sh -c '" .. cmd:gsub("'", "'\\''") .. "'")
+    if not p then return -1 end
+    local out = p:read("*a") or ""
+    p:close()
+    return tonumber(out:match("(%d+)%s*$")) or -1
 end
 
 local function runScript(arg)
@@ -205,7 +163,7 @@ local function statusText()
     if isUsbnetOn() then
         usb = T(_("USBNetwork: ON (%1)"), live_ip or _("no IP"))
         if live_ip and live_ip ~= cfg.KINDLE_IP then
-            usb = usb .. "\n" .. T(_("Config USB IP mismatch: %1"), cfg.KINDLE_IP)
+            usb = usb .. "\n" .. T(_("Config USB IP mismatch: %1\n(Is another USBNet tool running?)"), cfg.KINDLE_IP)
         end
     else
         usb = _("USBNetwork: OFF (USBMS/MTP)")
@@ -282,20 +240,14 @@ end
 
 function USBNetOpenSSH:toggleUsbnet(touchmenu_instance)
     local was_on = isUsbnetOn()
-    if was_on then
-        if needsPluggedForUsbms() and not isPluggedIn() then
-            notify(_("Plug your Kindle into a PC to safely turn off USBNetwork."), 4, "notice-warning")
-            return
-        end
-    elseif isPW6() and isPluggedIn() then
-        notify(_("Unplug your Kindle before turning on USBNetwork."), 4, "notice-warning")
-        return
-    end
-
-    runScript("usbnet-toggle")
+    local rc = runScript("usbnet-toggle")
     if touchmenu_instance then touchmenu_instance:updateItems() end
 
-    if isUsbnetOn() then
+    if rc == 10 then
+        notify(_("Plug your Kindle into a PC to safely turn off USBNetwork."), 4, "notice-warning")
+    elseif rc == 11 then
+        notify(_("Unplug your Kindle before turning on USBNetwork."), 4, "notice-warning")
+    elseif isUsbnetOn() then
         if was_on then
             notify(_("Failed to turn off USBNetwork.\nUSB gadget is still active (try plug/unplug or reboot)."), 5, "notice-warning")
             return

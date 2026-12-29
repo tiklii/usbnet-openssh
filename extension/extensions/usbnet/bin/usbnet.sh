@@ -72,14 +72,21 @@ usbnet_status()
 		usb_ip=$(ifconfig usb0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
 		local ip_line="       USB IP: ${usb_ip:-none}"
 		if [ -n "${usb_ip}" ] && [ "${usb_ip}" != "${cfg_ip}" ] ; then
-			ip_line="${ip_line} (config: ${cfg_ip})"
+			kh_msg_lines \
+				"       USBNet: ON" \
+				"${ip_line} (config: ${cfg_ip})" \
+				"  (Is another USBNet tool running?)" \
+				"         SSHD: ${sshd_state} (port ${port})" \
+				"SSH over WiFi: ${wifi_state}" \
+				"Start on boot: ${boot_state}"
+		else
+			kh_msg_lines \
+				"       USBNet: ON" \
+				"${ip_line}" \
+				"         SSHD: ${sshd_state} (port ${port})" \
+				"SSH over WiFi: ${wifi_state}" \
+				"Start on boot: ${boot_state}"
 		fi
-		kh_msg_lines \
-			"       USBNet: ON" \
-			"${ip_line}" \
-			"         SSHD: ${sshd_state} (port ${port})" \
-			"SSH over WiFi: ${wifi_state}" \
-			"Start on boot: ${boot_state}"
 	else
 		kh_msg_lines \
 			"       USBNet: OFF (USBMS/MTP)" \
