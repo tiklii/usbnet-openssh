@@ -56,6 +56,19 @@ is_usb_connected() {
     [ "$(cat /sys/devices/platform/charger/charging 2>/dev/null)" = "1" ]
 }
 
+# Returns 0 if a USB cable is attached even before reaching 'configured' state.
+# Used for the PW6 ON-while-plugged guard so we don't race mtpgadget mid-enumeration.
+is_usb_attached() {
+    is_usb_connected && return 0
+    local s st
+    for s in /sys/class/udc/*/state ; do
+        [ -f "${s}" ] || continue
+        st=$(cat "${s}" 2>/dev/null)
+        [ -n "${st}" ] && [ "${st}" != "not attached" ] && return 0
+    done
+    return 1
+}
+
 # Prefer FBInk if installed somewhere standard; fall back to built-in eips
 FBINK_BIN=""
 for _d in linkss linkfonts libkh usbnet ; do
@@ -82,6 +95,8 @@ kh_msg() {
 
     if command -v f_log >/dev/null 2>&1 ; then
         f_log "${lvl}" "${KH_HACKNAME:-usbnet}" kh_msg "" "${msg}"
+        # Also mirror to stderr in quiet-screen mode (KOReader / boot logs)
+        [ "${USBNET_QUIET_SCREEN:-0}" = "1" ] && echo "[${lvl}] ${msg}" >&2
     else
         echo "[${lvl}] ${msg}" >&2
     fi

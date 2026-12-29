@@ -278,6 +278,5 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 ## TODO
 
 - Verify **Start on boot** behavior across other Kindle models (tested on PW6 `33X` — works on both unplugged and plugged-in reboots).
-- Consider optional recovery-only boot mode (`> 3` fast reboots) or paused boot recovery in a later release.
 - Verify compatibility on other Kindle models and firmwares (both ARMv7 `hf` and `sf` / `kindlesf`), and consider adding a separate soft-float (`armv5-eabi--musl`) build for pre-ARMv7 Kindles (K2, K3, DX).
-- Test turning USBNetwork ON and OFF (plugged in vs. unplugged) on other Kindles (depends on tester reports), then refine the plug/unplug guards beyond Oasis 2/3 and PW6.
+- **Plug/unplug guards for other Kindles:** Turning USBNetwork OFF *after* unplugging reboots PW6 (tested), so guards require it to be **plugged in** to turn OFF. Other models may behave differently — waiting on user reports before adding guards for them.

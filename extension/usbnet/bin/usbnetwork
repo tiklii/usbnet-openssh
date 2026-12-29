@@ -191,7 +191,28 @@ resume_volumd_if_stopped() {
 
 restore_volumd_state() {
     if [ -n "${VOLUMD_WAS_STOPPED}" ] ; then
-        sleep 1
+        # Wait for volumd to finish MTP/FUSE/gadget transitions before re-pausing
+        local start_ts now_ts elapsed=0 ready=0
+        start_ts=$(date +%s 2>/dev/null || echo 0)
+        while [ "${elapsed}" -lt 6 ] ; do
+            if lipc-get-prop -i -- com.lab126.volumd useUsbForNetwork >/dev/null 2>&1 \
+                && ls -d /mnt/us/. >/dev/null 2>&1 ; then
+                ready=1
+                break
+            fi
+            sleep 1
+            now_ts=$(date +%s 2>/dev/null || echo 0)
+            if [ "${start_ts}" -gt 0 ] && [ "${now_ts}" -ge "${start_ts}" ] ; then
+                elapsed=$((now_ts - start_ts))
+            else
+                elapsed=$((elapsed + 1))
+            fi
+        done
+        if [ "${ready}" -eq 0 ] ; then
+            kh_msg "volumd or /mnt/us not settled after 6s; re-pausing anyway" W
+        else
+            sleep 1
+        fi
         local pid
         for pid in ${VOLUMD_WAS_STOPPED} ; do
             kh_msg "re-pausing volumd (${pid}) with SIGSTOP" I
@@ -332,12 +353,33 @@ usbnet_to_usbms() {
 usbms_to_usbnet() {
     kh_msg "switching from usbms to usbnet" I
 
-    if [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
+    if [ "${IS_PW6}" = "true" ] && is_usb_attached ; then
         kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
         exit 11
     fi
 
     resume_volumd_if_stopped
+
+    # Wait for any active MTP gadget binding to release UDC before switching to usbnet
+    if [ -f /sys/kernel/config/usb_gadget/mtpgadget/UDC ] ; then
+        local udc
+        udc=$(cat /sys/kernel/config/usb_gadget/mtpgadget/UDC 2>/dev/null)
+        if [ -n "${udc}" ] ; then
+            kh_msg "mtpgadget holds UDC (${udc}); requesting release" I
+            lipc-send-event -r 3 -d 2 com.lab126.hal usbUnconfigured
+            lipc-send-event -r 3 -d 2 com.lab126.hal usbPlugOut
+            local mtp_wait=0
+            while [ "${mtp_wait}" -lt 5 ] ; do
+                udc=$(cat /sys/kernel/config/usb_gadget/mtpgadget/UDC 2>/dev/null)
+                [ -z "${udc}" ] && break
+                sleep 1
+                mtp_wait=$((mtp_wait + 1))
+            done
+            if [ -n "${udc}" ] ; then
+                kh_msg "mtpgadget still holds UDC (${udc}) after 5s" W
+            fi
+        fi
+    fi
 
     local max_volumd_wait=10
     local wait_iter=1
@@ -398,12 +440,12 @@ toggle_usbnet() {
             resume_volumd_if_stopped
             lipc-set-prop -i -- com.lab126.volumd useUsbForNetwork 0 >/dev/null 2>&1 || true
             rmmod g_ether 2>/dev/null || true
-            usbms_to_usbnet
+            usbms_to_usbnet || exit $?
         else
             usbnet_to_usbms
         fi
     else
-        usbms_to_usbnet
+        usbms_to_usbnet || exit $?
     fi
 }
 
@@ -415,7 +457,7 @@ case "${1:-usbnet-toggle}" in
     usbnet-on)
         if [ -e /sys/class/net/usb0 ] ; then
             kh_msg "USBNet is already ON (${KINDLE_IP})" I
-        elif [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
+        elif [ "${IS_PW6}" = "true" ] && is_usb_attached ; then
             kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
             exit 11
         else
