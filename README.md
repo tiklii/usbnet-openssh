@@ -39,18 +39,6 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 
 **Uninstall:** Disable **Start on boot** if enabled, then delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
 
-<details>
-<summary><strong>Already have SSH?</strong></summary>
-
-<br>
-
-**Append your key over an existing SSH session:**
-```bash
-cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/etc/ssh && cat >> /mnt/base-us/usbnet/etc/ssh/authorized_keys'
-```
-
-</details>
-
 ## 2. KUAL menu
 
 Open **KUAL → USBNet (OpenSSH)**:
@@ -64,7 +52,7 @@ Open **KUAL → USBNet (OpenSSH)**:
   - **All other models (untested):** no forced guard (see [Troubleshooting](#5-troubleshooting) for reboot details).
 - **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` firewall rule
 - **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
-- **`* Toggle Start on boot *`** — installs or removes `/etc/upstart/usbnet-openssh.conf` (tap twice within 15s to disable)
+- **`* Toggle Start on boot *`** — installs or removes `/etc/upstart/usbnet-openssh.conf`
 - **`Status`** — prints current USB, SSHD, WiFi, and boot status
 
 <details>
@@ -189,11 +177,7 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
   nmcli connection up "Wired connection 1"
   ```
   *(Or configure **Manual static IP** under [Over USB cable](#over-usb-cable) instead.)*
-- **USB interface stays `disconnected` after deleting a NetworkManager profile:** Deleting a Kindle profile adds `mac:EE:49:00:00:00:00` to `/var/lib/NetworkManager/no-auto-default.state`, blocking auto-created profiles on all USB ports for Kindles sharing that MAC. Either run `nmcli device connect <iface>` once, or remove the line and restart NetworkManager:
-  ```bash
-  sudo sed -i '/EE:49:00:00:00:00/Id' /var/lib/NetworkManager/no-auto-default.state
-  sudo systemctl restart NetworkManager
-  ```
+- **USB interface stays `disconnected` after deleting a NetworkManager profile:** Deleting a Kindle profile adds its USB MAC (e.g. `mac:EE:49:00:00:00:00` on PW6) to `/var/lib/NetworkManager/no-auto-default.state`, blocking auto-created profiles on all USB ports for Kindles sharing that MAC. Either run `nmcli device connect <iface>` once, or remove that MAC address line from `/var/lib/NetworkManager/no-auto-default.state` and run `sudo systemctl restart NetworkManager`.
 - **Kindle reboots when turning USBNetwork off after unplugging:** Confirmed on **PW6** (`33X`) and known on **Oasis 2/3** — calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot. Guards are enforced for Oasis 2/3 and all known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`). Other models are currently unguarded — if yours reboots when turning USBNetwork off unplugged, plug it into a PC before turning off. *(Check your code with `cut -c4-6 /proc/usid` or chars 4–6 of Settings → Device Info → Serial Number.)*
 
 </details>
@@ -206,7 +190,7 @@ By default, extracting the zip installs nothing into `/` or Upstart:
 - All files under `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` persist; any stale `run/sshd.pid` is cleaned up automatically.
 
 ### Enabling / disabling Start on boot
-- **From KUAL:** tap **`* Toggle Start on boot *`** (tap twice within 15s to disable).
+- **From KUAL:** tap **`* Toggle Start on boot *`**.
 - **From KOReader:** toggle **`Start on boot`** (shows a confirmation warning when disabling).
 - **From SSH (scripts):**
   ```sh
@@ -229,30 +213,29 @@ By default, extracting the zip installs nothing into `/` or Upstart:
 
 ## 7. Build from source
 
-<details>
-<summary><strong>Build instructions, versions, overrides &amp; configure flags</strong></summary>
-
-<br>
-
 **Prerequisites:**
 - [Bootlin `armv7-eabihf--musl`](https://toolchains.bootlin.com/) extracted at `~/toolchains/armv7-eabihf--musl` or `/opt/toolchains/armv7-eabihf--musl`
 - Host tools: `bash`, `curl`, `tar`, `make`, `perl`, `file`, `sed`, `sha256sum`, `zip`
 - **NixOS:** run inside `nix-shell` (uses [shell.nix](shell.nix) for an FHS environment with no global config changes)
 
 ```bash
-./build.sh openssl   # static OpenSSL into deps/openssl/ (version in versions.env)
-./build.sh openssh   # static OpenSSH into out/usbnet/ (version in versions.env)
-./build.sh package   # creates out/usbnet-openssh-<version>.zip
-# or simply: ./build.sh
-```
+./build.sh           # builds OpenSSL, OpenSSH, and creates out/usbnet-openssh-<version>.zip
 
-```bash
+# Individual steps:
+./build.sh openssl   # static OpenSSL into deps/openssl/
+./build.sh openssh   # static OpenSSH into out/usbnet/
+./build.sh package   # creates out/usbnet-openssh-<version>.zip
+
 ./build.sh clean      # remove build/, deps/, out/ (keep cached downloads/)
 ./build.sh distclean  # also remove downloads/
 ```
 
-### Versions & checksums
-Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [versions.env](versions.env) — edit that single file to bump a version. `build.sh` verifies both tarballs automatically and stamps `USBNET_VERSION` into `etc/VERSION` and `config.xml` during packaging.
+Versions (including `USBNET_VERSION`) and SHA-256 checksums live in [versions.env](versions.env) — edit that single file to bump a version. `build.sh` verifies both tarballs automatically and stamps `USBNET_VERSION` into `etc/VERSION` and `config.xml` during packaging.
+
+<details>
+<summary><strong>Environment overrides &amp; configure flags</strong></summary>
+
+<br>
 
 ### Optional environment overrides
 
@@ -271,7 +254,7 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 - **`--without-shadow`**: Avoids OpenSSH rejecting `root` as "locked" (`!` in `/etc/shadow`) for key-only login without patching source or editing `/etc/shadow`.
 - **`--with-sandbox=no`**: `rlimit` fails OpenSSH's cross-compile `select()` check, and older Kindle kernels may lack seccomp.
 - **`LDFLAGS="-static" --without-pie`**: Standalone musl binaries with no glibc dependency.
-- **`StrictModes no`** (`sshd_config`): Required because `/mnt/base-us` is FAT32.
+- **`StrictModes no`** (`sshd_config`): Required because `/mnt/base-us` is FAT32 on older Kindles and has permissive permissions.
 
 </details>
 
