@@ -4,7 +4,7 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 
 ## Features
 
-- **OpenSSH + SFTP server** — static OpenSSH & OpenSSL (LTS) compiled with musl (pinned versions in [versions.env](versions.env)), key-only authentication
+- **OpenSSH + SFTP server** — static OpenSSH & OpenSSL, key-only authentication
 - **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6); the main reason this project was made
 - **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader
 - **Built-in USB DHCP** — plug-and-play USB connections via stock BusyBox `udhcpd`, with manual static IP fallback
@@ -33,14 +33,14 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
    - *If skipped or empty, first run creates a placeholder `authorized_keys` and refuses to start SSHD until you add a key.*
 4. Eject and unplug your Kindle.
 5. Open **KUAL → USBNet (OpenSSH) → `* Toggle SSHD *`** *(or **Settings → Network → USBNet (OpenSSH)** in KOReader)*.
-   - First run automatically creates `/var/empty`, `usbnet/run/`, copies `config.default` → `config`, creates `authorized_keys` if missing, and generates an ed25519 host key.
+   - First run generates your host key and default config automatically.
 
-**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved. *(Note: `etc/ssh/sshd_config` **is** in the zip and will be overwritten.)*
+**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved. *(Note: `etc/ssh/sshd_config` **is** in the zip and will be overwritten. If **Start on boot** is enabled, toggle it OFF then ON again to update the boot job.)*
 
 **Uninstall:** Disable **Start on boot** if enabled, then delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
 
 <details>
-<summary><strong>Already have SSH? / Using alongside <code>kindle-usbnetlite</code></strong></summary>
+<summary><strong>Already have SSH?</strong></summary>
 
 <br>
 
@@ -48,8 +48,6 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 ```bash
 cat ~/.ssh/id_ed25519.pub | ssh root@<kindle-ip> 'mkdir -p /mnt/base-us/usbnet/etc/ssh && cat >> /mnt/base-us/usbnet/etc/ssh/authorized_keys'
 ```
-
-**Using alongside `kindle-usbnetlite`:** You can try `usbnet-openssh` without uninstalling `kindle-usbnetlite` — they use separate folders (`usbnet/` + `extensions/usbnet/` vs. `usbnetlite/` + `extensions/usbnetlite/`) and ports (`2224` vs. `22`). Make sure `kindle-usbnetlite`'s USBNetwork is **OFF** (USBMS/MTP mode) before turning it on here, including after a reboot if `usbnetlite` starts on boot. *(Legacy NiLuJe USBNetwork shares `usbnet/` and `extensions/usbnet/` paths, so it cannot be kept alongside this.)*
 
 </details>
 
@@ -64,10 +62,10 @@ Open **KUAL → USBNet (OpenSSH)**:
   - **PW6:** unplug to turn ON; plug into a PC to turn OFF.
   - **Oasis 2/3:** plug into a PC to turn OFF.
   - **All other models (untested):** no forced guard (see [Troubleshooting](#5-troubleshooting) for reboot details).
-- **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
+- **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` firewall rule
 - **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
 - **`* Toggle Start on boot *`** — installs or removes `/etc/upstart/usbnet-openssh.conf` (tap twice within 15s to disable)
-- **`Status`** — prints USB mode, live USB IP (when on), SSHD state, port, WiFi setting, and Start on boot state
+- **`Status`** — prints current USB, SSHD, WiFi, and boot status
 
 <details>
 <summary><strong>Configuration (<code>usbnet/etc/config</code>) &amp; advanced notes</strong></summary>
@@ -82,6 +80,7 @@ Created from `config.default` on first run (preserved across upgrades):
 | `PORT` | `"2224"` | SSH listening port |
 | `USE_WIFI` | `"true"` | Allow SSH over `wlan0` (auto-manages the `iptables` rule) |
 | `USE_DHCP` | `"true"` | Run BusyBox `udhcpd` on `usb0` (no gateway/DNS) when available |
+| `BOOT_USBNET` | `"true"` | Set `"false"` (with Start on boot on) to start only WiFi SSHD and stay in MTP/USBMS |
 
 > **USBMS vs. MTP:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted when plugged into a PC in MTP mode, so SSH over WiFi works alongside MTP. On older **USBMS** Kindles *(not yet tested)*, plugging into a PC in USBMS mode exports/unmounts `/mnt/base-us`, so new SSH logins are expected to fail until you unplug (or switch to USBNet first).
 
@@ -93,7 +92,7 @@ Created from `config.default` on first run (preserved across upgrades):
 
 Useful if you run KOReader in no-framework mode and don't want to exit to KUAL.
 
-Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (also supports Dispatcher gestures). It calls `/mnt/base-us/usbnet/bin/usbnetwork` directly and works even without KUAL installed.
+Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)**. Works even without KUAL installed.
 
 <img src="docs/koreader-menu.png" width="450" alt="KOReader USBNet (OpenSSH) menu">
 
@@ -104,7 +103,6 @@ Restart KOReader, then open **Settings → Network → USBNet (OpenSSH)** (also 
 ssh -p 2224 root@<kindle-wifi-ip>
 sftp -P 2224 root@<kindle-wifi-ip>
 ```
-*(Kindle's firewall only filters `wlan0`, which starting/stopping SSHD opens/closes automatically. `usb0` is unfiltered.)*
 
 *Also works with SFTP clients on desktop or mobile (e.g. Android file managers):*
 

@@ -11,3 +11,8 @@ USE_WIFI="true"
 
 # Serve DHCP on usb0 via BusyBox udhcpd (no gateway/DNS, plug-and-play USB)
 USE_DHCP="true"
+
+# Optional (only used when Start on boot is enabled):
+# Uncomment to start only SSHD on boot and stay in normal MTP/USBMS mode
+# (useful for WiFi SSH/SFTP on MTP Kindles without enabling USBNetwork at boot).
+#BOOT_USBNET="false"
