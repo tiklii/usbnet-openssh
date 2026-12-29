@@ -7,6 +7,7 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 - **OpenSSH + SFTP server** — static OpenSSH & OpenSSL, key-only authentication
 - **Fast transfers** — comparable to MTP speed (~23.5 MB/s over USB on PW6); the main reason this project was made
 - **KUAL extension & KOReader plugin** — works from KUAL or directly inside KOReader
+- **Independent USBNet & SSHD toggles** — run SSH over WiFi while staying in USBMS/MTP mode
 - **Built-in USB DHCP** — plug-and-play USB connections via stock BusyBox `udhcpd`, with manual static IP fallback
 - **SSH over WiFi** — automatically opens and closes the `wlan0` firewall (`iptables`) rule when SSHD starts/stops
 - **Drag-and-drop install** — single `usbnet-openssh-<version>.zip` extracting to `/mnt/base-us/` (default port **`2224`**); `etc/config`, `authorized_keys`, and host keys persist across upgrades
@@ -35,9 +36,16 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 5. Open **KUAL → USBNet (OpenSSH) → `* Toggle SSHD *`** *(or **Settings → Network → USBNet (OpenSSH)** in KOReader)*.
    - First run generates your host key and default config automatically.
 
-**Upgrade:** Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on), then extract the new zip over the root of your Kindle drive. `etc/config`, `etc/ssh/authorized_keys`, and your host key are **not** in the zip, so they are preserved. *(Note: `etc/ssh/sshd_config` **is** in the zip and will be overwritten. If **Start on boot** is enabled, toggle it OFF then ON again to update the boot job.)*
+### Upgrade
+1. Stop `SSHD` (and switch back to USBMS/MTP if USBNet is on).
+2. Extract the new zip over the root of your Kindle drive.
+   - **Preserved:** `etc/config`, `etc/ssh/authorized_keys`, and your host key (not in the zip).
+   - **Overwritten:** `etc/ssh/sshd_config`.
+3. If **Start on boot** is enabled, toggle it **OFF** then **ON** again to update the boot job.
 
-**Uninstall:** Disable **Start on boot** if enabled, then delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
+### Uninstall
+1. Disable **Start on boot** if enabled.
+2. Delete `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` from your Kindle drive.
 
 ## 2. KUAL menu
 
@@ -70,7 +78,9 @@ Created from `config.default` on first run (preserved across upgrades):
 | `USE_DHCP` | `"true"` | Run BusyBox `udhcpd` on `usb0` (no gateway/DNS) when available |
 | `BOOT_USBNET` | `"true"` | Set `"false"` (with Start on boot on) to start only WiFi SSHD and stay in MTP/USBMS |
 
-> **USBMS vs. MTP:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted when plugged into a PC in MTP mode, so SSH over WiFi works alongside MTP. On older **USBMS** Kindles *(not yet tested)*, plugging into a PC in USBMS mode exports/unmounts `/mnt/base-us`, so new SSH logins are expected to fail until you unplug (or switch to USBNet first).
+> **USBMS vs. MTP:**
+> - **MTP** (e.g. PW6): `/mnt/base-us` stays mounted while plugged in, so SSH over WiFi works alongside MTP.
+> - **USBMS** *(untested)*: plugging in exports/unmounts `/mnt/base-us`, so new SSH logins are expected to fail until you unplug (or switch to USBNet first).
 
 > **USB-only mode (`USE_WIFI="false"`):** `sshd` binds strictly to `KINDLE_IP` (`usb0`). Turn on USBNetwork before starting SSHD; turning USBNetwork off automatically stops SSHD.
 
@@ -99,7 +109,9 @@ sftp -P 2224 root@<kindle-wifi-ip>
 ### Over USB cable
 Turn on **USBNetwork** and **SSHD** (from KUAL or KOReader), then plug the Kindle into your PC.
 
-By default (`USE_DHCP="true"`), the Kindle runs BusyBox `udhcpd` on `usb0` and automatically gives **your PC** an IP in the same subnet (e.g. `192.168.15.100–110/24`), with **no gateway and no DNS** so your normal internet stays untouched. Wait a couple of seconds, then connect to **the Kindle's IP** (`KINDLE_IP`, default `192.168.15.244`):
+By default (`USE_DHCP="true"`), the Kindle runs BusyBox `udhcpd` on `usb0` and gives **your PC** an IP in the same subnet (e.g. `192.168.15.100–110/24`), with **no gateway and no DNS** so your normal internet stays untouched.
+
+Wait a couple of seconds, then connect to **the Kindle's IP** (`KINDLE_IP`, default `192.168.15.244`):
 
 ```bash
 ssh -p 2224 root@192.168.15.244
@@ -152,8 +164,12 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
 <br>
 
 - **One at a time:** You can leave both at `192.168.15.244`, or change just the last octet (e.g. `.244` / `.245`) to avoid SSH `known_hosts` clashes.
-- **Plugged in simultaneously:** Give each Kindle a different `/24` subnet in `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`) so both USB links don't conflict on the same `192.168.15.0/24` route. With `USE_DHCP="true"`, each Kindle automatically assigns your PC an IP in its own subnet on any USB port; with manual static IPs, match each PC-side IP to its Kindle (e.g. `192.168.15.244` ↔ PC `192.168.15.201/24`, `192.168.16.244` ↔ PC `192.168.16.201/24`).
-- **Same USB MAC (`ee:49:00:00:00:00`):** PW6 Kindles share the same hardcoded USB MAC address. On Linux distros using USB-port naming (e.g. `enp0s20f0u9` vs. `enp0s20f0u10`), both work together: with **DHCP**, you can swap ports freely (once each port is set to `auto`); with **manual static `nmcli` profiles**, keep each Kindle on its matching USB port. *(Distros using MAC-based `enx...` naming may collide.)*
+- **Plugged in simultaneously:** Give each Kindle a different `/24` subnet in `usbnet/etc/config` (e.g. `192.168.15.244`, `192.168.16.244`) so their routes don't conflict.
+  - **With DHCP (`USE_DHCP="true"`):** each Kindle assigns your PC an IP in its own subnet on any USB port.
+  - **With manual static IPs:** match each PC-side IP to its Kindle (e.g. `192.168.15.244` ↔ PC `192.168.15.201/24`).
+- **Same USB MAC (`ee:49:00:00:00:00`):** PW6 Kindles share the same hardcoded USB MAC address.
+  - On Linux distros using USB-port naming (e.g. `enp0s20f0u9` vs. `enp0s20f0u10`), both work together — swap ports freely with DHCP (once each port is set to `auto`), or keep each Kindle on its matching port with static `nmcli` profiles.
+  - *(Distros using MAC-based `enx...` naming may collide.)*
 
 </details>
 
@@ -177,8 +193,14 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
   nmcli connection up "Wired connection 1"
   ```
   *(Or configure **Manual static IP** under [Over USB cable](#over-usb-cable) instead.)*
-- **USB interface stays `disconnected` after deleting a NetworkManager profile:** Deleting a Kindle profile adds its USB MAC (e.g. `mac:EE:49:00:00:00:00` on PW6) to `/var/lib/NetworkManager/no-auto-default.state`, blocking auto-created profiles on all USB ports for Kindles sharing that MAC. Either run `nmcli device connect <iface>` once, or remove that MAC address line from `/var/lib/NetworkManager/no-auto-default.state` and run `sudo systemctl restart NetworkManager`.
-- **Kindle reboots when turning USBNetwork off after unplugging:** Confirmed on **PW6** (`33X`) and known on **Oasis 2/3** — calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot. Guards are enforced for Oasis 2/3 and all known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`). Other models are currently unguarded — if yours reboots when turning USBNetwork off unplugged, plug it into a PC before turning off. *(Check your code with `cut -c4-6 /proc/usid` or chars 4–6 of Settings → Device Info → Serial Number.)*
+- **USB interface stays `disconnected` after deleting a NetworkManager profile:**
+  Deleting a Kindle profile adds its USB MAC (e.g. `mac:EE:49:00:00:00:00` on PW6) to `/var/lib/NetworkManager/no-auto-default.state`, blocking auto-created profiles on all USB ports for Kindles sharing that MAC.
+  - **Fix:** Run `nmcli device connect <iface>` once, or remove that MAC address line from `/var/lib/NetworkManager/no-auto-default.state` and run `sudo systemctl restart NetworkManager`.
+- **Kindle reboots when turning USBNetwork off after unplugging:**
+  Confirmed on **PW6** (`33X`) and known on **Oasis 2/3** — calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot.
+  - **Guarded:** Oasis 2/3 and known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`).
+  - **Other models (unguarded):** if yours reboots when turning USBNetwork off unplugged, plug it into a PC before turning off.
+  - **Find your model code:** `cut -c4-6 /proc/usid` (or chars 4–6 of *Settings → Device Info → Serial Number*).
 
 </details>
 
