@@ -10,7 +10,7 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 - **Built-in USB DHCP** — plug-and-play USB connections via stock BusyBox `udhcpd`, with manual static IP fallback
 - **SSH over WiFi** — automatically opens and closes the `wlan0` firewall (`iptables`) rule when SSHD starts/stops
 - **Drag-and-drop install** — single `usbnet-openssh-<version>.zip` extracting to `/mnt/base-us/` (default port **`2224`**); config, `authorized_keys`, and host keys persist across upgrades
-- **Userstore-only (`1.x`)** — no Upstart or `/` modifications, which minimizes the risk of boot-looping or bricking (rebooting returns to normal USBMS/MTP mode). As a trade-off, SSH doesn't start on boot, so `1.x` cannot be used to recover from a boot loop *(optional boot integration may be added in `2.x`)*.
+- **Optional `Start on boot`** — standalone Upstart job (`/etc/upstart/usbnet-openssh.conf`, zero edits to stock Amazon files) to automatically start USBNetwork and SSHD on boot for convenience and boot-loop recovery; still fully usable userstore-only when left off
 - **Reproducible build** — single `./build.sh` with pinned SHA-256 checksums and [shell.nix](shell.nix) for NixOS
 
 ## Compatibility
@@ -19,7 +19,7 @@ Minimal OpenSSH-based USBNet setup for Kindle with key-only authentication, loos
 
 - **May work on (untested):** Other **ARMv7 Kindles**, including both **`hf`** and **`sf`** (`kindlesf`) firmware (e.g. K5/Touch, PW1–PW5, KT2–KT6, Voyage, Oasis 1–3, Scribe, Colorsoft). The OpenSSH/OpenSSL binaries are statically linked with musl, so they don't depend on the OS userspace float ABI — only on the CPU having VFP hardware.
 - **Not supported by this build:** Pre-ARMv7 Kindles (K2, K3, K4, DX), which would require a separate soft-float (`armv5-eabi--musl`) build.
-- **No boot integration in `1.x`:** Current `1.x` versions do not install anything into Upstart or `/`, so there is minimal chance of boot-looping or bricking your device (boot integration may be added in `2.x`).
+- **Opt-in boot integration:** Extracting the zip only writes to `/mnt/base-us/`. Enabling **Start on boot** installs one standalone file (`/etc/upstart/usbnet-openssh.conf`) without modifying any stock Amazon files.
 
 ## 1. Install
 
@@ -59,7 +59,8 @@ Open **KUAL → USBNet (OpenSSH)**:
   - **All other models (untested):** no forced guard (see [Troubleshooting](#5-troubleshooting) for reboot details).
 - **`* Toggle SSHD *`** — starts or stops OpenSSH and manages the `wlan0` `iptables` rule (does **not** touch `volumd` or USB mode)
 - **`* Toggle SSH over WiFi *`** — flips `USE_WIFI` in `etc/config` (requires SSHD stopped)
-- **`Status`** — prints USB mode, live USB IP (when on), SSHD state, port, and WiFi setting
+- **`* Toggle Start on boot *`** — installs or removes `/etc/upstart/usbnet-openssh.conf` (tap twice within 15s to disable)
+- **`Status`** — prints USB mode, live USB IP (when on), SSHD state, port, WiFi setting, and Start on boot state
 
 > **USBMS vs. MTP:** On **MTP** Kindles (e.g. PW6), `/mnt/base-us` stays mounted when plugged into a PC in MTP mode, so SSH over WiFi works alongside MTP. On older **USBMS** Kindles *(not yet tested)*, plugging into a PC in USBMS mode exports/unmounts `/mnt/base-us`, so new SSH logins are expected to fail until you unplug (or switch to USBNet first).
 
@@ -167,12 +168,28 @@ Only needed if DHCP isn't working plug-and-play, you set `USE_DHCP="false"`, you
 - **Kindle reboots when turning USBNetwork off after unplugging:** Confirmed on **PW6** (`33X`) and known on **Oasis 2/3** — calling `volumd useUsbForNetwork 0` after the cable has been enumerated and unplugged triggers a kernel/driver reboot. Guards are enforced for Oasis 2/3 and all known PW6 codes (`33W`, `33X`, `346`, `349`, `3H3`, `3H5`, `3H8`, `3HA`, `3J5`, `3JS`). Other models are currently unguarded — if yours reboots when turning USBNetwork off unplugged, plug it into a PC before turning off. *(Check your code with `cut -c4-6 /proc/usid` or chars 4–6 of Settings → Device Info → Serial Number.)*
 - **Logs:** Actions triggered from KOReader log to `/tmp/usbnet-openssh.log` (in RAM, capped at 100 KB, cleared on reboot). All actions (and DHCP leases) also log to `/var/log/messages` (`grep -iE "usbnet|udhcpd" /var/log/messages | tail -n 30`).
 
-## 6. What happens on reboot?
+## 6. Start on boot & reboots
 
-Nothing is installed in `/` or Upstart in `1.x` (boot integration may be added in `2.x`):
+By default, extracting the zip installs nothing into `/` or Upstart:
 - Kindle boots cleanly into normal USBMS/MTP mode with `sshd` stopped and temporary `iptables` rules cleared.
 - `/var/empty` (tmpfs) disappears and is recreated automatically the next time SSHD starts.
 - All files under `usbnet/`, `extensions/usbnet/`, and `koreader/plugins/usbnetopenssh.koplugin/` persist; any stale `run/sshd.pid` is cleaned up automatically.
+
+### Enabling / disabling Start on boot
+- **From KUAL:** tap **`* Toggle Start on boot *`** (tap twice within 15s to disable).
+- **From KOReader:** toggle **`Start on boot`** (shows a confirmation warning when disabling).
+- **From SSH (scripts):**
+  ```sh
+  sh /mnt/base-us/usbnet/boot/enable-boot.sh
+  sh /mnt/base-us/usbnet/boot/disable-boot.sh
+  ```
+
+### How it behaves when enabled
+- Installs one standalone Upstart job at `/etc/upstart/usbnet-openssh.conf` (`start on started volumd`; **no** edits to stock Amazon files and **no** `post-stop` switching back to USBMS).
+- When `USE_WIFI="true"`, starts `sshd` **first** (so WiFi starts working as soon as `wifid` connects) and then brings up `usb0` + `udhcpd`. When `USE_WIFI="false"`, brings up `usb0` first so `sshd` can bind to `KINDLE_IP`.
+- Logs to `/tmp/usbnet-boot.log` (in RAM, cleared on reboot).
+- **Safety:** Always exits `0` without blocking boot, never mounts `/` read-write during boot, and becomes a silent no-op if `usbnet/bin/usbnetwork` is missing or if `/mnt/base-us/usbnet/NO_BOOT` exists (kill-switch you can create from a PC over USBMS/MTP without SSH).
+- **OTA firmware updates:** Updates replace `/` and remove `/etc/upstart/usbnet-openssh.conf` (while `usbnet/` persists) — simply re-enable **Start on boot** after updating.
 
 ## 7. Build from source
 
@@ -217,6 +234,7 @@ Release versions (including `USBNET_VERSION`) and SHA-256 checksums live in [ver
 
 ## TODO
 
-- Add optional boot integration / run-on-boot support (Upstart, planned for `2.x`).
+- Verify **Start on boot** behavior across Kindle models (including rebooting PW6 while plugged in via USB).
+- Consider optional recovery-only boot mode (`> 3` fast reboots) or paused boot recovery in a later release.
 - Verify compatibility on other Kindle models and firmwares (both ARMv7 `hf` and `sf` / `kindlesf`), and consider adding a separate soft-float (`armv5-eabi--musl`) build for pre-ARMv7 Kindles (K2, K3, K4, DX).
 - Test USBNet ON/OFF plugged vs. unplugged behavior on other Kindles (both older USBMS models like PW4/PW5/Basic and newer MTP models like Colorsoft, Basic 5 / KT6, Scribe 2/3). Decide whether to restore the unplug guard on older USBMS models and/or switch the PW6 `useUsbForNetwork 0` guard to a capability check (`[ -d /sys/kernel/config/usb_gadget/mtpgadget ]`).

@@ -3,6 +3,7 @@ if not Device:isKindle() then
     return { disabled = true }
 end
 
+local ConfirmBox = require("ui/widget/confirmbox")
 local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
@@ -19,6 +20,9 @@ local CONFIG_DEFAULT = CONFIG .. ".default"
 local PIDFILE = BASEDIR .. "/run/sshd.pid"
 local AUTHKEYS = BASEDIR .. "/etc/ssh/authorized_keys"
 local VERSION_FILE = BASEDIR .. "/etc/VERSION"
+local BOOT_CONF = "/etc/upstart/usbnet-openssh.conf"
+local ENABLE_BOOT_SCRIPT = BASEDIR .. "/boot/enable-boot.sh"
+local DISABLE_BOOT_SCRIPT = BASEDIR .. "/boot/disable-boot.sh"
 
 local KOA2_MODELS = {
     ["0LM"] = true, ["0LN"] = true, ["0LP"] = true, ["0LQ"] = true,
@@ -84,6 +88,13 @@ end
 
 local function isUsbnetOn()
     return readFile("/sys/class/net/usb0/operstate") ~= nil
+end
+
+local function isBootEnabled()
+    local f = io.open(BOOT_CONF, "r")
+    if not f then return false end
+    f:close()
+    return true
 end
 
 local function getUsb0Ip()
@@ -159,18 +170,24 @@ local function setConfigValue(key, value, quote)
     return true
 end
 
-local function runScript(arg)
+local function runCommand(script_path, arg)
     -- Clear KOReader's LD_LIBRARY_PATH/LD_PRELOAD so Kindle system tools (lipc, kdb, ifconfig) run cleanly
     local log = "/tmp/usbnet-openssh.log"
+    local suffix = arg and (" " .. arg) or ""
+    local label = arg or script_path
     local cmd = 'if [ -f ' .. log .. ' ] && [ "$(wc -c < ' .. log .. ')" -gt 102400 ]; then '
         .. 'tail -c 51200 ' .. log .. ' > ' .. log .. '.tmp && mv ' .. log .. '.tmp ' .. log .. '; fi; '
         .. 'exec >>' .. log .. ' 2>&1; '
-        .. 'echo "=== $(date) | arg=' .. arg .. ' ==="; '
+        .. 'echo "=== $(date) | arg=' .. label .. ' ==="; '
         .. 'USBNET_QUIET_SCREEN=1 LD_LIBRARY_PATH="" LD_PRELOAD="" '
         .. 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" '
-        .. 'sh ' .. SCRIPT .. ' ' .. arg .. '; '
+        .. 'sh ' .. script_path .. suffix .. '; '
         .. 'rc=$?; echo "=== exit=$rc ==="; exit $rc'
     return os.execute("sh -c '" .. cmd:gsub("'", "'\\''") .. "'")
+end
+
+local function runScript(arg)
+    return runCommand(SCRIPT, arg)
 end
 
 local function notify(msg, timeout, icon)
@@ -195,7 +212,8 @@ local function statusText()
     end
     local sshd = isSshdRunning() and T(_("SSHD: UP (port %1)"), cfg.PORT) or T(_("SSHD: DOWN (port %1)"), cfg.PORT)
     local wifi = cfg.USE_WIFI == "false" and _("SSH over WiFi: OFF") or _("SSH over WiFi: ON")
-    local lines = { sshd, usb, wifi }
+    local boot = isBootEnabled() and _("Start on boot: ON") or _("Start on boot: OFF")
+    local lines = { sshd, usb, wifi, boot }
     if cfg.USE_WIFI ~= "false" and Device.retrieveNetworkInfo then
         table.insert(lines, "")
         table.insert(lines, Device:retrieveNetworkInfo())
@@ -436,6 +454,36 @@ function USBNetOpenSSH:addToMainMenu(menu_items)
                     end
                     if touchmenu_instance then touchmenu_instance:updateItems() end
                     notify(next_val and _("SSH over WiFi is now ON") or _("SSH over WiFi is now OFF"), 3)
+                end,
+            },
+            {
+                text = _("Start on boot"),
+                checked_func = isBootEnabled,
+                keep_menu_open = true,
+                callback = function(touchmenu_instance)
+                    if isBootEnabled() then
+                        UIManager:show(ConfirmBox:new{
+                            text = _("Disable start on boot?\n\nUSBNetwork and SSHD will no longer start automatically on reboot (including for boot-loop recovery)."),
+                            ok_text = _("Disable"),
+                            ok_callback = function()
+                                runCommand(DISABLE_BOOT_SCRIPT)
+                                if touchmenu_instance then touchmenu_instance:updateItems() end
+                                if isBootEnabled() then
+                                    notify(_("Failed to disable Start on boot."), 4, "notice-warning")
+                                else
+                                    notify(_("Start on boot is now OFF"), 3)
+                                end
+                            end,
+                        })
+                    else
+                        runCommand(ENABLE_BOOT_SCRIPT)
+                        if touchmenu_instance then touchmenu_instance:updateItems() end
+                        if isBootEnabled() then
+                            notify(_("Start on boot is now ON"), 3)
+                        else
+                            notify(_("Failed to enable Start on boot."), 4, "notice-warning")
+                        end
+                    end
                 end,
             },
             {

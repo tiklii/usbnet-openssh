@@ -411,6 +411,16 @@ case "${1:-usbnet-toggle}" in
     sshd-stop)     stop_sshd ;;
     sshd-toggle)   toggle_sshd ;;
     usbnet-toggle) toggle_usbnet ;;
+    usbnet-on)
+        if [ -e /sys/class/net/usb0 ] ; then
+            kh_msg "USBNet is already ON (${KINDLE_IP})" I
+        elif [ "${IS_PW6}" = "true" ] && is_usb_connected ; then
+            kh_msg "unplug your kindle before turning on usbnet" W v "unplug kindle first"
+            exit 1
+        else
+            toggle_usbnet
+        fi
+        ;;
     usbms)
         if lsmod | grep -q g_ether ; then
             wall "Switching back to USB MS; USB connection will disconnect."
@@ -424,7 +434,7 @@ case "${1:-usbnet-toggle}" in
         exit 1
         ;;
     *)
-        kh_msg "Usage: $0 [sshd-start|sshd-stop|sshd-toggle|usbnet-toggle|usbms]" W q
+        kh_msg "Usage: $0 [sshd-start|sshd-stop|sshd-toggle|usbnet-toggle|usbnet-on|usbms]" W q
         exit 1
         ;;
 esac

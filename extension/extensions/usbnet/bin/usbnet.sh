@@ -64,6 +64,9 @@ usbnet_status()
 	local sshd_state="DOWN"
 	is_sshd_running && sshd_state="UP"
 
+	local boot_state="OFF"
+	[ -f /etc/upstart/usbnet-openssh.conf ] && boot_state="ON"
+
 	if [ -e /sys/class/net/usb0 ] ; then
 		local usb_ip
 		usb_ip=$(ifconfig usb0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
@@ -75,12 +78,46 @@ usbnet_status()
 			"       USBNet: ON" \
 			"${ip_line}" \
 			"         SSHD: ${sshd_state} (port ${port})" \
-			"SSH over WiFi: ${wifi_state}"
+			"SSH over WiFi: ${wifi_state}" \
+			"Start on boot: ${boot_state}"
 	else
 		kh_msg_lines \
 			"       USBNet: OFF (USBMS/MTP)" \
 			"         SSHD: ${sshd_state} (port ${port})" \
-			"SSH over WiFi: ${wifi_state}"
+			"SSH over WiFi: ${wifi_state}" \
+			"Start on boot: ${boot_state}"
+	fi
+}
+
+toggle_boot()
+{
+	local confirm="/tmp/usbnet-boot-confirm"
+	if [ -f /etc/upstart/usbnet-openssh.conf ] ; then
+		# Require a second tap within 15s to prevent accidentally losing boot-loop SSH
+		local now ts
+		now=$(date +%s)
+		ts=$(cat "${confirm}" 2>/dev/null || echo 0)
+		case "${ts}" in
+			''|*[!0-9]*) ts=0 ;;
+		esac
+		if [ $((now - ts)) -gt 15 ] ; then
+			echo "${now}" > "${confirm}"
+			kh_msg "tap again to disable Start on boot (loses boot-loop SSH)" W v "Tap again to disable Start on boot"
+			return 0
+		fi
+		rm -f "${confirm}"
+		if sh "${USBNET_BASEDIR}/boot/disable-boot.sh" ; then
+			kh_msg "Start on boot is now OFF" I v
+		else
+			kh_msg "Failed to disable Start on boot" E v
+		fi
+	else
+		rm -f "${confirm}"
+		if sh "${USBNET_BASEDIR}/boot/enable-boot.sh" ; then
+			kh_msg "Start on boot is now ON" I v
+		else
+			kh_msg "Failed to enable Start on boot" E v
+		fi
 	fi
 }
 
@@ -114,7 +151,7 @@ show_version()
 }
 
 case "${1}" in
-	toggle_sshd|toggle_usbnet|usbnet_status|toggle_wifi|show_version)
+	toggle_sshd|toggle_usbnet|usbnet_status|toggle_wifi|toggle_boot|show_version)
 		"${1}"
 		;;
 	*)

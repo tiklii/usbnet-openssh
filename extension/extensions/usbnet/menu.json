@@ -41,6 +41,15 @@
 					"internal": "status Allow or block SSH over WiFi"
 				},
 				{
+					"name": "* Toggle Start on boot *",
+					"action": "./bin/usbnet.sh",
+					"params": "toggle_boot",
+					"exitmenu": false,
+					"refresh": false,
+					"status": false,
+					"internal": "status Enable or disable starting USBNet and SSHD on boot"
+				},
+				{
 					"name": "Status",
 					"action": "./bin/usbnet.sh",
 					"params": "usbnet_status",
